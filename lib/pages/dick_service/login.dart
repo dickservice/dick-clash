@@ -5,9 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '_common.dart';
 
 class DickServiceLoginPage extends ConsumerStatefulWidget {
-  const DickServiceLoginPage({super.key, this.onComplete});
+  const DickServiceLoginPage({super.key, this.onComplete, this.api});
 
   final VoidCallback? onComplete;
+  final DickServiceApi? api;
 
   @override
   ConsumerState<DickServiceLoginPage> createState() =>
@@ -39,7 +40,7 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
       _busy = true;
       _error = null;
     });
-    final api = DickServiceApi();
+    final api = widget.api ?? DickServiceApi();
     try {
       final session = await api.login(email, password);
       final subscribe = await api.fetchSubscribe(session.token);
@@ -55,18 +56,23 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
           isExpired: subscribe.isExpired(),
         ),
       );
-      if (subscribe.isTimeBasedExpired()) {
+      if (subscribe.isExpired()) {
         if (mounted) setState(() => _error = '您的套餐已到期，请先续费后再使用');
         return;
       }
+      if (!mounted) return;
       await ref
           .read(profilesActionProvider.notifier)
           .addDickServiceBoundProfile();
-      widget.onComplete?.call();
+      if (mounted) widget.onComplete?.call();
     } catch (error) {
-      if (mounted) setState(() => _error = compactError(error));
+      if (mounted) {
+        setState(
+          () => _error = error.toString().replaceFirst('Exception: ', ''),
+        );
+      }
     } finally {
-      api.dio.close();
+      if (widget.api == null) api.dio.close();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -97,6 +103,7 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
           TextField(
             controller: _password,
             obscureText: true,
+            onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(
               labelText: '密码',
               border: OutlineInputBorder(),

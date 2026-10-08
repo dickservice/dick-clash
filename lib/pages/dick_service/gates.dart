@@ -11,8 +11,9 @@ import 'shop.dart';
 
 /// AOT login.dart: 0x889464 build, 0x97abd8 load, 0x889558 complete.
 class DickServiceBootstrapGate extends ConsumerStatefulWidget {
-  const DickServiceBootstrapGate({super.key, required this.child});
+  const DickServiceBootstrapGate({super.key, required this.child, this.api});
   final Widget child;
+  final DickServiceApi? api;
 
   @override
   ConsumerState<DickServiceBootstrapGate> createState() =>
@@ -22,7 +23,7 @@ class DickServiceBootstrapGate extends ConsumerStatefulWidget {
 class _BootstrapGateState extends ConsumerState<DickServiceBootstrapGate> {
   static const _lastAccountAlertKey = 'dick_service_last_account_alert';
 
-  late final DickServiceApi _api = DickServiceApi();
+  late final DickServiceApi _api = widget.api ?? DickServiceApi();
   bool? _complete;
 
   @override
@@ -51,48 +52,52 @@ class _BootstrapGateState extends ConsumerState<DickServiceBootstrapGate> {
   }
 
   Future<void> _checkAccountStatus(SharedPreferences prefs, String auth) async {
-    final store = DickServiceExpiryCacheStore(prefs);
-    final cache = await store.load();
-    if (!cache.shouldRefresh()) return;
+    try {
+      final store = DickServiceExpiryCacheStore(prefs);
+      final cache = await store.load();
+      if (!cache.shouldRefresh()) return;
 
-    // The AOT bootstrap check passes the auth token read during _load into
-    // fetchSubscribe and does not perform a second account-state branch here.
-    final subscribe = await _api.fetchSubscribe(auth);
-    await store.saveSubscribe(
-      DickServiceSubscribeCompat(
-        planName: subscribe.planName,
-        hasActivePlan: subscribe.hasActivePlan,
-        expiredAtMs: subscribe.normalizedExpiredAt(),
-        isExpired: subscribe.isExpired(),
-      ),
-    );
+      // The AOT bootstrap check passes the auth token read during _load into
+      // fetchSubscribe and does not perform a second account-state branch here.
+      final subscribe = await _api.fetchSubscribe(auth);
+      await store.saveSubscribe(
+        DickServiceSubscribeCompat(
+          planName: subscribe.planName,
+          hasActivePlan: subscribe.hasActivePlan,
+          expiredAtMs: subscribe.normalizedExpiredAt(),
+          isExpired: subscribe.isExpired(),
+        ),
+      );
 
-    final warnings = <String>[];
-    if (subscribe.shouldWarnRenewal()) {
-      warnings.add('套餐${subscribe.remainingTimeText()}，请及时续费。续费仅增加时长，不增加当月流量。');
-    }
-    if (subscribe.shouldWarnTrafficReset()) {
-      warnings.add('流量剩余不足 10%，建议重置流量。重置流量仅重置当月流量，不增加时长。');
-    }
-    if (warnings.isEmpty || !mounted) return;
+      final warnings = <String>[];
+      if (subscribe.shouldWarnRenewal()) {
+        warnings.add(
+          '套餐${subscribe.remainingTimeText()}，请及时续费。续费仅增加时长，不增加当月流量。',
+        );
+      }
+      if (subscribe.shouldWarnTrafficReset()) {
+        warnings.add('流量剩余不足 10%，建议重置流量。重置流量仅重置当月流量，不增加时长。');
+      }
+      if (warnings.isEmpty || !mounted) return;
 
-    final message = warnings.join('\n\n');
-    if (prefs.getString(_lastAccountAlertKey) == message) return;
-    await prefs.setString(_lastAccountAlertKey, message);
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('账号状态提醒'),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
+      final message = warnings.join('\n\n');
+      if (prefs.getString(_lastAccountAlertKey) == message) return;
+      await prefs.setString(_lastAccountAlertKey, message);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('账号状态提醒'),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+    } catch (_) {}
   }
 
   @override

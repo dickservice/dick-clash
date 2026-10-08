@@ -13,6 +13,32 @@ callback/polling, offline grace, exact core behavior, Firebase telemetry
 behavior, or the complete native/device behavior. Those items remain explicitly
 unimplemented or marked unknown rather than guessed.
 
+## Functional parity increment — 2026-10-08
+
+Original AOT evidence identified and corrected login no-active-plan rejection,
+error prefix stripping, password keyboard submit, and best-effort bootstrap
+account-check exception suppression. Mounted guards also prevent disposed
+provider access and completion callbacks after login page disposal.
+
+Verification after these edits:
+- Focused Dick Service suite: **28 passed** (4 new widget regressions).
+- Full Flutter suite: **1,897 passed, 3 skipped, 0 failed**.
+- Full `flutter analyze --no-pub`: **No issues found**.
+- Host `go test ./...`: exit 0 (cached core success; not Android TUN validation).
+- Native asset hooks restored to true; no pubspec diff; `git diff --check` clean.
+
+Dart tests temporarily disabled native build hooks; this is not a fresh APK
+build or device acceptance. Current release APK does NOT include these edits.
+Evidence: sibling `verification/parity-20261008/`, and
+`reports/functional-parity-20261008.md` in this checkout.
+
+Core comparison additionally found 23 dependency-version/checksum differences,
+3 original-only and 12 fork-only dependencies. Original startTUN's one-byte
+return ABI is supported by arm64 disassembly, but full ABI/runtime parity is
+not proven. See sibling `reports/core-parity-20261008.md`. Original arm64 core
+cannot be tested natively on the available x86_64 emulator. Exact source/signing
+provenance and real login/VPN/payment acceptance remain open.
+
 ## Release-signed emulator checkpoint (f37f8ff)
 
 A self-generated PKCS12 release key now signs the release build, so the
