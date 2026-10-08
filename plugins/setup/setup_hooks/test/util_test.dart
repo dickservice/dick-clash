@@ -5,6 +5,23 @@ import 'package:setup_hooks/src/util.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('runCommand resolves executable using explicit child PATH', () {
+    if (Platform.isWindows) return;
+    final directory = Directory.systemTemp.createTempSync('hook-tool-path-');
+    try {
+      final tool = File('${directory.path}/parity-test-tool');
+      tool.writeAsStringSync('#!/bin/sh\necho explicit-tool\n');
+      Process.runSync('/bin/chmod', ['+x', tool.path]);
+      final result = runCommand(
+        'parity-test-tool',
+        [],
+        environment: {'PATH': directory.path},
+      );
+      expect((result.stdout as String).trim(), 'explicit-tool');
+    } finally {
+      directory.deleteSync(recursive: true);
+    }
+  });
   group('calcSha256', () {
     test('returns correct hash for known content', () async {
       final tmp = File(

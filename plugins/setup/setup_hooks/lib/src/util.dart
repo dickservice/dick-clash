@@ -20,21 +20,44 @@ String? _resolveToolSearchPath() {
     '/opt/homebrew/bin',
     '/usr/local/bin',
     '/usr/local/go/bin',
+    '/opt/go/bin',
     if (home != null && home.isNotEmpty) ...[
       p.join(home, 'go', 'bin'),
       p.join(home, '.cargo', 'bin'),
     ],
   ];
-  final missing = candidates
-      .where((dir) => !entries.contains(dir) && Directory(dir).existsSync())
+  final recovered = candidates
+      .where((dir) => Directory(dir).existsSync())
       .toList();
-  if (missing.isEmpty) return null;
-  return [...entries, ...missing].join(':');
+  if (recovered.isEmpty) return null;
+  // Gradle may retain a toolchain directory after /usr/bin rather than drop it.
+  // Recover precedence too, not only missing entries.
+  return [
+    ...recovered,
+    ...entries.where((dir) => !recovered.contains(dir)),
+  ].join(':');
+}
+
+String _resolveExecutable(String executable, Map<String, String>? environment) {
+  if (Platform.isWindows || executable.contains('/')) return executable;
+  final path =
+      environment?['PATH'] ??
+      _toolSearchPath ??
+      Platform.environment['PATH'] ??
+      '';
+  for (final directory in path.split(':')) {
+    if (directory.isEmpty) continue;
+    final candidate = p.join(directory, executable);
+    if (File(candidate).existsSync()) return p.absolute(candidate);
+  }
+  return executable;
 }
 
 Map<String, String>? _withToolSearchPath(Map<String, String>? environment) {
   final path = _toolSearchPath;
-  if (path == null) return environment;
+  if (environment?.containsKey('PATH') == true || path == null) {
+    return environment;
+  }
   return {...?environment, 'PATH': path};
 }
 
@@ -49,11 +72,12 @@ ProcessResult runCommand(
   if (environment != null && environment.isNotEmpty) {
     _log.finer('  env: $environment');
   }
+  final effectiveEnvironment = _withToolSearchPath(environment);
   final result = Process.runSync(
-    executable,
+    _resolveExecutable(executable, effectiveEnvironment),
     arguments,
     workingDirectory: workingDirectory,
-    environment: _withToolSearchPath(environment),
+    environment: effectiveEnvironment,
     includeParentEnvironment: includeParentEnvironment,
     stdoutEncoding: systemEncoding,
     stderrEncoding: systemEncoding,
@@ -81,11 +105,12 @@ Future<void> runCommandStream(
   Map<String, String>? environment,
 }) async {
   _log.info('exec: $executable ${arguments.join(' ')}');
+  final effectiveEnvironment = _withToolSearchPath(environment);
   final process = await Process.start(
-    executable,
+    _resolveExecutable(executable, effectiveEnvironment),
     arguments,
     workingDirectory: workingDirectory,
-    environment: _withToolSearchPath(environment),
+    environment: effectiveEnvironment,
     includeParentEnvironment: true,
     runInShell: Platform.isWindows,
   );

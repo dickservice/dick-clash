@@ -13,6 +13,29 @@ callback/polling, offline grace, exact core behavior, Firebase telemetry
 behavior, or the complete native/device behavior. Those items remain explicitly
 unimplemented or marked unknown rather than guessed.
 
+## Rebuilt release checkpoint — 2026-10-08
+
+The login/bootstrap fixes are now included in fresh self-signed release APKs
+for arm64 and x86_64. Build hooks remain enabled. A real build failure exposed
+Dart process executable lookup selecting system Go 1.18 even with a child PATH
+for Go 1.24.4. Hook tooling now resolves executables against its effective PATH,
+recovers toolchain precedence, and preserves explicitly supplied child PATH.
+
+- Release APK build: exit 0, both architectures.
+- Hook suite: **44 passed**; hook analysis and full Flutter analysis: no issues.
+- x86_64 release installed over existing self-signed app: exit 0; launched to
+  login, process alive, no fatal/channel-error markers in process logcat.
+- This is NOT live login, VPN/TUN, payment callback or original-core acceptance.
+- arm64 SHA256: `2d65e22825f865b738709621c1d78d1cbe22b1319ccfe8b196f79588bcfe5165`.
+- x86_64 SHA256: `318277ab4916986609c8d511ffe6c3512bc651b62b3cbe63b01689c50f7c7f04`.
+- Signer remains self-generated `0bd4400e...`, not original.
+
+Evidence: sibling `verification/release-20261008/`. Original core ABI audit
+(sibling `reports/core-abi-20261008.md`) finds public register layouts match,
+but original traffic getters return already-freed buffers: original binary is
+NOT safe to transplant into the current JNI consumer. Do not remove caller
+free alone or silently substitute it for the rebuilt core.
+
 ## Functional parity increment — 2026-10-08
 
 Original AOT evidence identified and corrected login no-active-plan rejection,
