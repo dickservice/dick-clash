@@ -46,3 +46,7 @@ Historical semantics are proven against the source snapshot/coherent historical 
 Tests demonstrate the modified current fork's host typed update path, config storage, setter effects and rejection boundaries. They do **not** demonstrate exact original dirty-source parity, original Go binary runtime behavior, sniffed-packet behavior, OS interface binding, C/FFI callback behavior, Android arm64 execution or APK packaging. No original binary was executed, no dependency graph or submodule revision changed, no protocol overhaul was attempted. Legacy data/action envelopes remain incompatible as documented by the baseline report.
 
 No pubspec, pages, Android source, dependency files, commits, external writes or native builds were part of this implementation.
+
+## Dart regression follow-up
+
+Parent added four serialization/copyWith/type rejection regressions for optional runtime patches in `test/models/core_test.dart`. This full model file passed **18 tests**, `update-dart-tests.log/.exit=0`; targeted analysis passed, `update-dart-analysis.log/.exit=0`. Omitted/null values omit patch keys, false/empty values round-trip, independent nullable clearing preserves other values, wrong types reject. Native hooks restored to exact original pubspec bytes after execution.

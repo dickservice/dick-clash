@@ -49,6 +49,67 @@ void main() {
     });
   });
 
+  group('UpdateParams optional runtime patches', () {
+    final base = <String, dynamic>{
+      'tun': {'enable': false},
+      'mixed-port': 0,
+      'allow-lan': false,
+      'find-process-mode': 'off',
+      'mode': 'rule',
+      'log-level': 'info',
+      'ipv6': false,
+      'tcp-concurrent': false,
+      'external-controller': '',
+      'unified-delay': false,
+    };
+
+    test('omitted and null fields do not emit a patch', () {
+      for (final json in [
+        base,
+        {...base, 'sniffing': null, 'interface-name': null},
+      ]) {
+        final params = UpdateParams.fromJson(json);
+        expect(params.sniffing, isNull);
+        expect(params.interfaceName, isNull);
+        expect(params.toJson().containsKey('sniffing'), isFalse);
+        expect(params.toJson().containsKey('interface-name'), isFalse);
+      }
+    });
+
+    test('explicit false and empty interface survive round trip', () {
+      final params = UpdateParams.fromJson({
+        ...base,
+        'sniffing': false,
+        'interface-name': '',
+      });
+      final json =
+          jsonDecode(jsonEncode(params.toJson())) as Map<String, dynamic>;
+      expect(json['sniffing'], isFalse);
+      expect(json['interface-name'], '');
+      expect(UpdateParams.fromJson(json), params);
+    });
+
+    test('copyWith sets and clears nullable patches independently', () {
+      final params = UpdateParams.fromJson(base);
+      final patch = params.copyWith(sniffing: true, interfaceName: 'eth-test');
+      expect(patch.toJson()['sniffing'], isTrue);
+      expect(patch.toJson()['interface-name'], 'eth-test');
+      expect(patch.copyWith(sniffing: null).interfaceName, 'eth-test');
+      expect(patch.copyWith(sniffing: null, interfaceName: null), params);
+    });
+
+    test('wrong patch types are rejected', () {
+      expect(
+        () => UpdateParams.fromJson({...base, 'sniffing': 'false'}),
+        throwsA(isA<TypeError>()),
+      );
+      expect(
+        () => UpdateParams.fromJson({...base, 'interface-name': false}),
+        throwsA(isA<TypeError>()),
+      );
+    });
+  });
+
   group('InitParams', () {
     test('fromJson and toJson', () {
       final json = {'home-dir': '/data/clash', 'version': 3};
