@@ -29,6 +29,8 @@ _UpdateParams _$UpdateParamsFromJson(Map<String, dynamic> json) =>
       mode: $enumDecode(_$ModeEnumMap, json['mode']),
       logLevel: $enumDecode(_$LogLevelEnumMap, json['log-level']),
       ipv6: json['ipv6'] as bool,
+      sniffing: json['sniffing'] as bool?,
+      interfaceName: json['interface-name'] as String?,
       tcpConcurrent: json['tcp-concurrent'] as bool,
       externalController: $enumDecode(
         _$ExternalControllerStatusEnumMap,
@@ -53,6 +55,8 @@ Map<String, dynamic> _$UpdateParamsToJson(_UpdateParams instance) =>
       'mode': _$ModeEnumMap[instance.mode]!,
       'log-level': _$LogLevelEnumMap[instance.logLevel]!,
       'ipv6': instance.ipv6,
+      'sniffing': ?instance.sniffing,
+      'interface-name': ?instance.interfaceName,
       'tcp-concurrent': instance.tcpConcurrent,
       'external-controller':
           _$ExternalControllerStatusEnumMap[instance.externalController]!,

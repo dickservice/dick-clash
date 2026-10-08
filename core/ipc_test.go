@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"github.com/metacubex/mihomo/common/observable"
+	"github.com/metacubex/mihomo/component/dialer"
 	"github.com/metacubex/mihomo/config"
 	"github.com/metacubex/mihomo/log"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 type fakeConn struct {
@@ -787,4 +789,36 @@ func TestReleaseOnExitIsANoOpBeforeInit(t *testing.T) {
 	})
 
 	releaseOnExit()
+}
+
+func TestHandleMethodCallUpdateFieldsRejectsWrongTypesWithoutEffects(t *testing.T) {
+	for _, payload := range []string{
+		`{"sniffing":false,"interface-name":42}`,
+		`{"interface-name":"must-not-apply","sniffing":"false"}`,
+	} {
+		t.Run(payload, func(t *testing.T) {
+			withUpdateFieldRuntime(t, true)
+			withCurrentConfig(t, &config.Config{
+				General:    &config.General{Sniffing: true, Interface: "before-test"},
+				Controller: &config.Controller{},
+			})
+			frame := captureSingleFrame(t, func() {
+				handleMethodCall(&MethodCall{ID: "update-fields", Method: updateConfigMethod,
+					Arguments: json.RawMessage(payload)}, newMethodResponse("update-fields", nil))
+			})
+			var envelope struct {
+				Error *MethodError `json:"error"`
+			}
+			if err := json.Unmarshal(frame, &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if envelope.Error == nil || envelope.Error.Code != "invalid_arguments" {
+				t.Fatalf("error = %+v, want invalid_arguments", envelope.Error)
+			}
+			if !currentConfig.General.Sniffing || currentConfig.General.Interface != "before-test" ||
+				!tunnel.IsSniffing() || dialer.DefaultInterface.Load() != "before-test" {
+				t.Error("rejected partially decoded update changed config/runtime state")
+			}
+		})
+	}
 }

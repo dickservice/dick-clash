@@ -4,29 +4,43 @@ import 'package:fl_clash/common/dick_service_models.dart';
 import '_common.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
-import 'package:fl_clash/common/print.dart';
 
 class DickServiceTicketsPage extends StatefulWidget {
-  const DickServiceTicketsPage({super.key, this.token});
+  const DickServiceTicketsPage({super.key, this.token, this.api});
   final String? token;
+
+  /// Optional caller-owned client for offline tests.
+  final DickServiceApi? api;
   @override
   State<DickServiceTicketsPage> createState() => _DickServiceTicketsPageState();
 }
 
 class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
-  final _api = DickServiceApi();
+  late final _api = widget.api ?? DickServiceApi();
   late Future<List<DickServiceTicket>> _future;
   @override
   void initState() {
     super.initState();
-    _reload();
+    // The original initState stores the loader future directly. Calling the
+    // async reload here creates an unobserved second error future.
+    _future = _loadRows();
   }
 
   Future<void> _reload() async {
+    if (!mounted) return;
     setState(() {
       _future = _loadRows();
     });
     await _future;
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await _reload();
+    } catch (_) {
+      // FutureBuilder owns the error presentation. UI callbacks must not
+      // leak the duplicate reload future's error into the root zone.
+    }
   }
 
   Future<List<DickServiceTicket>> _loadRows() async {
@@ -44,7 +58,7 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
 
   @override
   void dispose() {
-    _api.dio.close();
+    if (widget.api == null) _api.dio.close();
     super.dispose();
   }
 
@@ -58,13 +72,13 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
         icon: const Icon(Icons.add),
       ),
       IconButton(
-        onPressed: _reload,
+        onPressed: _refresh,
         tooltip: '刷新',
         icon: const Icon(Icons.refresh),
       ),
     ],
     body: RefreshIndicator(
-      onRefresh: _reload,
+      onRefresh: _refresh,
       child: FutureBuilder<List<DickServiceTicket>>(
         future: _future,
         builder: (context, snapshot) {
@@ -76,7 +90,7 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
               icon: Icons.support_agent,
               title: '工单加载失败',
               detail: '${snapshot.error}',
-              onRetry: _reload,
+              onRetry: _refresh,
               retryLabel: '重试',
             );
           }
@@ -122,7 +136,7 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
       isScrollControlled: true,
       builder: (_) => _CreateTicketSheet(api: _api, authData: _authData),
     );
-    if (created == true && mounted) await _reload();
+    if (created == true && mounted) await _refresh();
   }
 }
 
@@ -172,7 +186,9 @@ class _CreateTicketSheetState extends State<_CreateTicketSheet> {
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
-      if (mounted) setState(() => _error = compactError(error));
+      if (mounted) {
+        setState(() => _error = '$error'.replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -187,42 +203,44 @@ class _CreateTicketSheetState extends State<_CreateTicketSheet> {
         20,
         MediaQuery.viewInsetsOf(context).bottom + 20,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('新建工单', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _subject,
-            decoration: const InputDecoration(labelText: '工单标题'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _message,
-            minLines: 3,
-            maxLines: 6,
-            decoration: const InputDecoration(labelText: '工单内容'),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<int>(
-            initialValue: _level,
-            decoration: const InputDecoration(labelText: '优先级'),
-            items: const [
-              DropdownMenuItem(value: 0, child: Text('低')),
-              DropdownMenuItem(value: 1, child: Text('中')),
-              DropdownMenuItem(value: 2, child: Text('高')),
-            ],
-            onChanged: _busy
-                ? null
-                : (value) => setState(() => _level = value!),
-          ),
-          if (_error != null) ...[const SizedBox(height: 12), Text(_error!)],
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _busy ? null : _submit,
-            child: Text(_busy ? '提交中...' : '提交工单'),
-          ),
-        ],
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('新建工单', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _subject,
+              decoration: const InputDecoration(labelText: '工单标题'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _message,
+              minLines: 3,
+              maxLines: 6,
+              decoration: const InputDecoration(labelText: '工单内容'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              initialValue: _level,
+              decoration: const InputDecoration(labelText: '优先级'),
+              items: const [
+                DropdownMenuItem(value: 0, child: Text('低')),
+                DropdownMenuItem(value: 1, child: Text('中')),
+                DropdownMenuItem(value: 2, child: Text('高')),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (value) => setState(() => _level = value!),
+            ),
+            if (_error != null) ...[const SizedBox(height: 12), Text(_error!)],
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: Text(_busy ? '提交中...' : '提交工单'),
+            ),
+          ],
+        ),
       ),
     ),
   );

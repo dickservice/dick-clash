@@ -4,32 +4,46 @@ import 'package:fl_clash/common/dick_service_models.dart';
 import '_common.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
-import 'package:fl_clash/common/print.dart';
 import 'payment_webview.dart';
 
 class DickServiceOrdersPage extends StatefulWidget {
-  const DickServiceOrdersPage({super.key, this.token});
+  const DickServiceOrdersPage({super.key, this.token, this.api});
   final String? token;
+
+  /// Optional caller-owned client for offline tests.
+  final DickServiceApi? api;
   @override
   State<DickServiceOrdersPage> createState() => _DickServiceOrdersPageState();
 }
 
 class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
-  final _api = DickServiceApi();
+  late final _api = widget.api ?? DickServiceApi();
   late Future<List<DickServiceUserOrder>> _future;
   bool _paying = false;
   bool _cancelling = false;
   @override
   void initState() {
     super.initState();
-    _reload();
+    // The original initState stores the loader future directly. Calling the
+    // async reload here creates an unobserved second error future.
+    _future = _loadRows();
   }
 
   Future<void> _reload() async {
+    if (!mounted) return;
     setState(() {
       _future = _loadRows();
     });
     await _future;
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await _reload();
+    } catch (_) {
+      // FutureBuilder owns the error presentation. UI callbacks must not
+      // leak the duplicate reload future's error into the root zone.
+    }
   }
 
   Future<List<DickServiceUserOrder>> _loadRows() async {
@@ -41,7 +55,7 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
 
   @override
   void dispose() {
-    _api.dio.close();
+    if (widget.api == null) _api.dio.close();
     super.dispose();
   }
 
@@ -50,13 +64,13 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
     title: '我的订单',
     actions: [
       IconButton(
-        onPressed: _reload,
+        onPressed: _refresh,
         tooltip: '刷新订单',
         icon: const Icon(Icons.refresh),
       ),
     ],
     body: RefreshIndicator(
-      onRefresh: _reload,
+      onRefresh: _refresh,
       child: FutureBuilder<List<DickServiceUserOrder>>(
         future: _future,
         builder: (context, snapshot) {
@@ -68,7 +82,7 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
               icon: Icons.receipt_long_outlined,
               title: '订单加载失败',
               detail: '${snapshot.error}',
-              onRetry: _reload,
+              onRetry: _refresh,
               retryLabel: '重试',
             );
           }
@@ -76,7 +90,7 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
             return DickServiceStateView(
               icon: Icons.receipt_long_outlined,
               title: '暂无订单',
-              onRetry: _reload,
+              onRetry: _refresh,
               retryLabel: '刷新',
             );
           }
@@ -127,9 +141,9 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(compactError(error))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
+        );
       }
     } finally {
       if (mounted) setState(() => _paying = false);
@@ -155,16 +169,16 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     setState(() => _cancelling = true);
     try {
       await _api.cancelOrder(await _token(), order.tradeNo);
       if (mounted) await _reload();
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(compactError(error))));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
+        );
       }
     } finally {
       if (mounted) setState(() => _cancelling = false);

@@ -278,6 +278,16 @@ func updateConfig(params *UpdateParams) error {
 	if params.AllowLan != nil {
 		general.AllowLan = *params.AllowLan
 	}
+	if params.Sniffing != nil {
+		general.Sniffing = *params.Sniffing
+		// The dispatcher must already support sniffing; this toggle does not
+		// create or enable a profile's disabled sniffer configuration.
+		tunnel.SetSniffing(general.Sniffing)
+	}
+	if params.Interface != nil {
+		general.Interface = *params.Interface
+		dialer.DefaultInterface.Store(general.Interface)
+	}
 	if params.FindProcessMode != nil {
 		general.FindProcessMode = *params.FindProcessMode
 		tunnel.SetFindProcessMode(general.FindProcessMode)

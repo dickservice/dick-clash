@@ -7,14 +7,16 @@ import 'login.dart';
 import '_common.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
-import 'package:fl_clash/common/print.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'payment_webview.dart';
 
 class DickServiceMinePage extends ConsumerStatefulWidget {
-  const DickServiceMinePage({super.key, this.token});
+  const DickServiceMinePage({super.key, this.token, this.api});
   final String? token;
+
+  /// Optional caller-owned client for offline tests.
+  final DickServiceApi? api;
 
   @override
   ConsumerState<DickServiceMinePage> createState() =>
@@ -22,20 +24,32 @@ class DickServiceMinePage extends ConsumerStatefulWidget {
 }
 
 class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
-  final _api = DickServiceApi();
+  late final _api = widget.api ?? DickServiceApi();
   late Future<DickServiceSubscribe> _future;
 
   @override
   void initState() {
     super.initState();
-    _reload();
+    // The original initState stores the loader future directly. Calling the
+    // async reload here creates an unobserved second error future.
+    _future = _loadSubscribe();
   }
 
   Future<void> _reload() async {
+    if (!mounted) return;
     setState(() {
       _future = _loadSubscribe();
     });
     await _future;
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await _reload();
+    } catch (_) {
+      // FutureBuilder owns the error presentation. UI callbacks must not
+      // leak the duplicate reload future's error into the root zone.
+    }
   }
 
   Future<DickServiceSubscribe> _loadSubscribe() async {
@@ -54,12 +68,12 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
       showDragHandle: true,
       builder: (_) => const DickServiceGiftCardPage(),
     );
-    if (redeemed == true && mounted) await _reload();
+    if (redeemed == true && mounted) await _refresh();
   }
 
   @override
   void dispose() {
-    _api.dio.close();
+    if (widget.api == null) _api.dio.close();
     super.dispose();
   }
 
@@ -79,13 +93,13 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
           icon: const Icon(Icons.logout),
         ),
         IconButton(
-          onPressed: _reload,
+          onPressed: _refresh,
           tooltip: '刷新',
           icon: const Icon(Icons.refresh),
         ),
       ],
       body: RefreshIndicator(
-        onRefresh: _reload,
+        onRefresh: _refresh,
         child: FutureBuilder<DickServiceSubscribe>(
           future: _future,
           builder: (context, snapshot) {
@@ -93,12 +107,13 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
               return const Center(child: CircularProgressIndicator());
             }
             if (snapshot.hasError) {
-              return _MineErrorView(error: snapshot.error!, onRetry: _reload);
+              return _MineErrorView(error: snapshot.error!, onRetry: _refresh);
             }
             final subscribe = snapshot.data!;
             final showRenewalAlert = subscribe.shouldWarnRenewal();
             final showTrafficAlert = subscribe.shouldWarnTrafficReset();
             return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: [
                 _PlanSummaryCard(subscribe: subscribe),
@@ -148,10 +163,10 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
           checkout: checkout,
           tradeNo: order.tradeNo,
         );
-        await _reload();
+        if (mounted) await _reload();
       }
     } catch (error) {
-      _showMessage(compactError(error));
+      _showMessage('$error'.replaceFirst('Exception: ', ''));
     }
   }
 
@@ -191,16 +206,17 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     try {
       await _api.resetSecurity(await _token());
+      if (!mounted) return;
       await ref
           .read(profilesActionProvider.notifier)
           .addDickServiceBoundProfile();
       _showMessage('订阅已重置，软件内配置已自动刷新');
       await _reload();
     } catch (error) {
-      _showMessage(compactError(error));
+      _showMessage('$error'.replaceFirst('Exception: ', ''));
     }
   }
 
@@ -222,7 +238,7 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     final prefs = await preferences.sharedPreferencesCompleter.future;
     if (prefs == null) return;
     final token = prefs.getString(kDickServiceAuthDataKey);
@@ -232,17 +248,20 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
         resolvedSubscribeUrl = await _api.fetchSubscribeUrlFromAuthData(token);
       } catch (_) {}
     }
+    if (!mounted) return;
     // AOT 0x8b5298 removes only profiles whose URL equals the URL resolved
     // from the saved authorization data.
     final candidates = ref
         .read(profilesProvider)
         .dickServiceLogoutCandidates(resolvedSubscribeUrl);
+    // Capture provider-owned work before asynchronous preference writes.
+    final profilesAction = ref.read(profilesActionProvider.notifier);
     await prefs.remove(kDickServiceAuthDataKey);
     await prefs.remove('dick_service_last_account_alert');
     await prefs.setBool(DickServiceExpiryCacheStore.kBootstrapDone, false);
     await DickServiceExpiryCacheStore(prefs).clear();
     for (final profile in candidates) {
-      await ref.read(profilesActionProvider.notifier).deleteProfile(profile.id);
+      await profilesAction.deleteProfile(profile.id);
     }
     if (!mounted) return;
     await Navigator.of(context).pushAndRemoveUntil<void>(
@@ -520,6 +539,7 @@ class _MineErrorView extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(24),
       children: [
         const SizedBox(height: 32),

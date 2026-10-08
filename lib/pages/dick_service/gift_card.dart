@@ -43,7 +43,9 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
         Navigator.of(context).pop(true);
       }
     } catch (error) {
-      if (mounted) setState(() => _result = compactError(error));
+      if (mounted) {
+        setState(() => _result = '$error'.replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

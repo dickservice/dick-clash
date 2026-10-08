@@ -3,7 +3,6 @@ import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
-import 'package:fl_clash/common/print.dart';
 import '_common.dart';
 import 'mine.dart';
 import 'orders.dart';
@@ -11,31 +10,46 @@ import 'payment_webview.dart';
 import 'tickets.dart';
 
 class DickServiceShopPage extends StatefulWidget {
-  const DickServiceShopPage({super.key});
+  const DickServiceShopPage({super.key, this.api});
+
+  /// Optional caller-owned client for offline tests.
+  final DickServiceApi? api;
 
   @override
   State<DickServiceShopPage> createState() => _DickServiceShopPageState();
 }
 
 class _DickServiceShopPageState extends State<DickServiceShopPage> {
-  final _api = DickServiceApi();
+  late final _api = widget.api ?? DickServiceApi();
   late Future<List<DickServicePlan>> _future;
   @override
   void initState() {
     super.initState();
-    _reload();
+    // The original initState stores the loader future directly. Calling the
+    // async reload here creates an unobserved second error future.
+    _future = _api.fetchPlans();
   }
 
   Future<void> _reload() async {
+    if (!mounted) return;
     setState(() {
       _future = _api.fetchPlans();
     });
     await _future;
   }
 
+  Future<void> _refresh() async {
+    try {
+      await _reload();
+    } catch (_) {
+      // FutureBuilder owns the error presentation. UI callbacks must not
+      // leak the duplicate reload future's error into the root zone.
+    }
+  }
+
   @override
   void dispose() {
-    _api.dio.close();
+    if (widget.api == null) _api.dio.close();
     super.dispose();
   }
 
@@ -69,13 +83,13 @@ class _DickServiceShopPageState extends State<DickServiceShopPage> {
         icon: const Icon(Icons.support_agent),
       ),
       IconButton(
-        onPressed: _reload,
+        onPressed: _refresh,
         tooltip: '刷新套餐',
         icon: const Icon(Icons.refresh),
       ),
     ],
     body: RefreshIndicator(
-      onRefresh: _reload,
+      onRefresh: _refresh,
       child: FutureBuilder<List<DickServicePlan>>(
         future: _future,
         builder: (context, snapshot) {
@@ -87,7 +101,7 @@ class _DickServiceShopPageState extends State<DickServiceShopPage> {
               icon: Icons.storefront_outlined,
               title: '套餐加载失败',
               detail: '${snapshot.error}',
-              onRetry: _reload,
+              onRetry: _refresh,
               retryLabel: '重试',
             );
           }
@@ -96,7 +110,7 @@ class _DickServiceShopPageState extends State<DickServiceShopPage> {
             return DickServiceStateView(
               icon: Icons.inventory_2_outlined,
               title: '暂无可购买套餐',
-              onRetry: _reload,
+              onRetry: _refresh,
               retryLabel: '刷新',
             );
           }
@@ -262,7 +276,9 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
         tradeNo: tradeNo,
       );
     } catch (error) {
-      if (mounted) setState(() => _error = compactError(error));
+      if (mounted) {
+        setState(() => _error = '$error'.replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }

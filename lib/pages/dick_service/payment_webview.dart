@@ -41,7 +41,7 @@ class _DickServicePaymentWebViewPageState
             return NavigationDecision.prevent;
           },
           onProgress: (progress) {
-            setState(() => _progress = progress);
+            if (mounted) setState(() => _progress = progress);
           },
           onPageFinished: (_) => _updateCanGoBack(),
         ),
