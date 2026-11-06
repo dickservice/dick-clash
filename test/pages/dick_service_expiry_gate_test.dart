@@ -116,6 +116,114 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('expired presentation latches until a no-auth reset', (
+    tester,
+  ) async {
+    await cache(active: false);
+    api.error = Exception('fixture-offline');
+    await mount(tester);
+    expect(find.text('您的套餐已到期，请续费以继续使用'), findsOneWidget);
+
+    await prefs.setString(
+      DickServiceExpiryCacheStore.kSubscribeCacheSignature,
+      'tampered',
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    });
+    await tester.pumpAndSettle();
+    // AOT _showExpired ignores later messages while field_27 is true.
+    expect(find.text('您的套餐已到期，请续费以继续使用'), findsOneWidget);
+    expect(find.text('账号状态校验异常，请联网重新登录或续费后再使用'), findsNothing);
+
+    await prefs.remove(kDickServiceAuthDataKey);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('套餐已到期'), findsNothing);
+
+    await cache();
+    await prefs.setString(
+      DickServiceExpiryCacheStore.kSubscribeCacheSignature,
+      'tampered',
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('账号状态校验异常，请联网重新登录或续费后再使用'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets(
+    'periodic and resumed checks coalesce while a request is pending',
+    (tester) async {
+      await prefs.setString(kDickServiceAuthDataKey, 'fixture-token');
+      api.pending = Completer<DickServiceSubscribe>();
+      await mount(tester);
+      expect(api.calls, 1);
+
+      await tester.pump(const Duration(minutes: 30));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(api.calls, 1);
+
+      api.pending!.completeError(Exception('fixture-offline'));
+      api.pending = null;
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.pump(const Duration(minutes: 30));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
+      expect(api.calls, 2);
+      expect(find.text('套餐已到期'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('fresh expired cache skips forced but not periodic refresh', (
+    tester,
+  ) async {
+    await cache(active: false);
+    api.error = Exception('fixture-offline');
+    await mount(tester);
+    expect(api.calls, 1);
+    expect(find.text('您的套餐已到期，请续费以继续使用'), findsOneWidget);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    });
+    await tester.pumpAndSettle();
+    expect(api.calls, 1);
+
+    await tester.pump(const Duration(minutes: 30));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+    });
+    await tester.pumpAndSettle();
+    expect(api.calls, 2);
+    expect(find.text('您的套餐已到期，请续费以继续使用'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'dispose cancels periodic checks and tolerates pending completion',
     (tester) async {

@@ -170,8 +170,10 @@ class CoreController {
     return _interface.getExternalProvider(externalProviderName);
   }
 
-  Future<String> updateGeoData(String type) {
-    return _interface.updateGeoData(type);
+  Future<String> updateGeoData(String type, {String? name}) {
+    return name == null
+        ? _interface.updateGeoData(type)
+        : _interface.updateGeoData(type, name: name);
   }
 
   Future<String> sideLoadExternalProvider({
@@ -226,12 +228,12 @@ class CoreController {
     _interface.resetTraffic();
   }
 
-  void startLog() {
-    _interface.startLog();
+  Future<void> startLog() async {
+    await _interface.startLog();
   }
 
-  void stopLog() {
-    _interface.stopLog();
+  Future<void> stopLog() async {
+    await _interface.stopLog();
   }
 
   Future<void> requestGc() async {

@@ -9,6 +9,8 @@ struct scoped_jni {
 
 extern void initialize_jni(JavaVM *vm, JNIEnv *env);
 
+extern bool jni_initialized();
+
 extern jstring jni_new_string(JNIEnv *env, const char *str);
 
 extern char *jni_get_string(JNIEnv *env, jstring str);

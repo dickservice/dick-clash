@@ -18,13 +18,44 @@ static void detach_current_thread(void *) {
 }
 
 void initialize_jni(JavaVM *vm, JNIEnv *env) {
+    if (vm == nullptr || env == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        return;
+    }
+    const auto local_string = find_class("java/lang/String");
+    if (local_string == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        if (local_string != nullptr) {
+            env->DeleteLocalRef(local_string);
+        }
+        return;
+    }
+    const auto string_class = reinterpret_cast<jclass>(new_global(local_string));
+    env->DeleteLocalRef(local_string);
+    if (string_class == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        if (string_class != nullptr) {
+            del_global(string_class);
+        }
+        return;
+    }
+    const auto new_string_method = find_method(string_class, "<init>", "([B)V");
+    if (new_string_method == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        del_global(string_class);
+        return;
+    }
+    const auto get_bytes_method = find_method(string_class, "getBytes", "()[B");
+    if (get_bytes_method == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        del_global(string_class);
+        return;
+    }
+
     global_vm = vm;
-
+    c_string = string_class;
+    m_new_string = new_string_method;
+    m_get_bytes = get_bytes_method;
     detach_key_ready = pthread_key_create(&detach_key, detach_current_thread) == 0;
+}
 
-    c_string = reinterpret_cast<jclass>(new_global(find_class("java/lang/String")));
-    m_new_string = find_method(c_string, "<init>", "([B)V");
-    m_get_bytes = find_method(c_string, "getBytes", "()[B");
+bool jni_initialized() {
+    return global_vm != nullptr;
 }
 
 bool jni_clear_exception(JNIEnv *env) {
@@ -46,9 +77,16 @@ char *jni_get_string(JNIEnv *env, jstring str) {
     }
     const auto array = reinterpret_cast<jbyteArray>(env->CallObjectMethod(str, m_get_bytes));
     if (jni_clear_exception(env) || array == nullptr) {
+        if (array != nullptr) {
+            env->DeleteLocalRef(array);
+        }
         return empty_string();
     }
     const int length = env->GetArrayLength(array);
+    if (jni_clear_exception(env)) {
+        env->DeleteLocalRef(array);
+        return empty_string();
+    }
     const auto content = static_cast<char *>(malloc(length + 1));
     if (content == nullptr) {
         env->DeleteLocalRef(array);
@@ -56,9 +94,6 @@ char *jni_get_string(JNIEnv *env, jstring str) {
     }
     env->GetByteArrayRegion(array, 0, length, reinterpret_cast<jbyte *>(content));
     if (jni_clear_exception(env)) {
-        // The copy did not happen, so `content` still holds whatever malloc
-        // handed back. Returning it would pass that heap content on as the
-        // string the caller asked for.
         free(content);
         env->DeleteLocalRef(array);
         return empty_string();
@@ -74,21 +109,24 @@ jstring jni_new_string(JNIEnv *env, const char *str) {
     }
     const auto length = static_cast<int>(strlen(str));
     const auto array = env->NewByteArray(length);
-    if (jni_clear_exception(env) || array == nullptr) {
-        return env->NewStringUTF("");
+    if (array == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        if (array != nullptr) {
+            env->DeleteLocalRef(array);
+        }
+        return nullptr;
     }
     env->SetByteArrayRegion(array, 0, length, reinterpret_cast<const jbyte *>(str));
-    if (jni_clear_exception(env)) {
-        // Calling NewObject with an exception still pending is undefined, and
-        // the array it would read from was not filled in anyway.
+    if (env->ExceptionCheck() == JNI_TRUE) {
         env->DeleteLocalRef(array);
-        return env->NewStringUTF("");
+        return nullptr;
     }
     const auto result = reinterpret_cast<jstring>(env->NewObject(c_string, m_new_string, array));
-    jni_clear_exception(env);
     env->DeleteLocalRef(array);
-    if (result == nullptr) {
-        return env->NewStringUTF("");
+    if (result == nullptr || env->ExceptionCheck() == JNI_TRUE) {
+        if (result != nullptr) {
+            env->DeleteLocalRef(result);
+        }
+        return nullptr;
     }
     return result;
 }
@@ -98,7 +136,7 @@ void jni_attach_thread(scoped_jni *jni) {
         jni->require_release = 0;
         return;
     }
-    if (global_vm->AttachCurrentThreadAsDaemon(&jni->env, nullptr) != JNI_OK) {
+    if (global_vm->AttachCurrentThreadAsDaemon(reinterpret_cast<void **>(&jni->env), nullptr) != JNI_OK) {
         abort();
     }
     if (detach_key_ready && pthread_setspecific(detach_key, jni->env) == 0) {

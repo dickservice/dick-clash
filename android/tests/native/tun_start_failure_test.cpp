@@ -24,6 +24,7 @@ static void JNICALL release(JNIEnv *, jobject) {
     local_ref_deleted = true;
 }
 
+bool jni_clear_exception(JNIEnv *) { return false; }
 char *jni_get_string(JNIEnv *, jstring) { return nullptr; }
 extern "C" GoUint8 startTUN(void *, int, char *, char *, char *) {
     return native_result;

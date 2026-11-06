@@ -51,7 +51,7 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
     final prefs = await preferences.sharedPreferencesCompleter.future;
     final token = widget.token ?? prefs?.getString(kDickServiceAuthDataKey);
     if (token == null || token.isEmpty) {
-      throw StateError('请先在商城登录/购买一次，再查看工单');
+      throw Exception('请先在商城登录/购买一次，再查看工单');
     }
     return token;
   }
@@ -89,17 +89,19 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
             return DickServiceStateView(
               icon: Icons.support_agent,
               title: '工单加载失败',
+              iconSize: 56,
+              useLargeTitle: true,
               detail: '${snapshot.error}',
               onRetry: _refresh,
               retryLabel: '重试',
             );
           }
           if (snapshot.data!.isEmpty) {
-            return DickServiceStateView(
+            return DickServiceEmptyView(
               icon: Icons.support_agent,
               title: '暂无工单',
-              onRetry: _openCreate,
-              retryLabel: '新建工单',
+              onAction: _openCreate,
+              actionLabel: '新建工单',
             );
           }
           final tickets = snapshot.data!;
@@ -110,19 +112,7 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (_, index) {
               final ticket = tickets[index];
-              return DickServicePanel(
-                margin: EdgeInsets.zero,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(child: Text('${ticket.level}')),
-                  title: Text(ticket.subject),
-                  subtitle: Text(
-                    '${ticket.replyStatusText}\n${ticket.updatedAt}',
-                  ),
-                  isThreeLine: true,
-                  trailing: Text(ticket.status == 0 ? '处理中' : '已关闭'),
-                ),
-              );
+              return _TicketCard(ticket: ticket);
             },
           );
         },
@@ -137,6 +127,76 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
       builder: (_) => _CreateTicketSheet(api: _api, authData: _authData),
     );
     if (created == true && mounted) await _refresh();
+  }
+}
+
+class _TicketCard extends StatelessWidget {
+  const _TicketCard({required this.ticket});
+
+  final DickServiceTicket ticket;
+
+  @override
+  Widget build(BuildContext context) {
+    final titleStyle = Theme.of(
+      context,
+    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
+    final metadata = <Widget>[
+      _TicketMeta(icon: Icons.reply_outlined, text: ticket.replyStatusText),
+      _TicketMeta(
+        icon: Icons.low_priority_outlined,
+        text: '等级 ${ticket.level}',
+      ),
+      if (ticket.updatedAt.isNotEmpty)
+        _TicketMeta(icon: Icons.schedule_outlined, text: ticket.updatedAt),
+    ];
+    return DickServicePanel(
+      margin: null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.support_agent_outlined,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 12),
+              Expanded(child: Text(ticket.subject, style: titleStyle)),
+              Chip(
+                label: Text(ticket.status == 0 ? '处理中' : '已关闭'),
+                clipBehavior: Clip.none,
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 12, runSpacing: 8, children: metadata),
+        ],
+      ),
+    );
+  }
+}
+
+class _TicketMeta extends StatelessWidget {
+  const _TicketMeta({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    final style = Theme.of(
+      context,
+    ).textTheme.bodyMedium?.copyWith(color: color);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Text(text, style: style),
+      ],
+    );
   }
 }
 
@@ -207,18 +267,17 @@ class _CreateTicketSheetState extends State<_CreateTicketSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('新建工单', style: Theme.of(context).textTheme.titleLarge),
+            Text(
+              '新建工单',
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 16),
             TextField(
               controller: _subject,
+              enabled: !_busy,
               decoration: const InputDecoration(labelText: '工单标题'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _message,
-              minLines: 3,
-              maxLines: 6,
-              decoration: const InputDecoration(labelText: '工单内容'),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<int>(
@@ -231,13 +290,28 @@ class _CreateTicketSheetState extends State<_CreateTicketSheet> {
               ],
               onChanged: _busy
                   ? null
-                  : (value) => setState(() => _level = value!),
+                  : (value) => setState(() => _level = value ?? 0),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _message,
+              enabled: !_busy,
+              minLines: 8,
+              maxLines: 8,
+              decoration: const InputDecoration(labelText: '工单内容'),
             ),
             if (_error != null) ...[const SizedBox(height: 12), Text(_error!)],
             const SizedBox(height: 16),
-            FilledButton(
+            FilledButton.icon(
               onPressed: _busy ? null : _submit,
-              child: Text(_busy ? '提交中...' : '提交工单'),
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send_outlined),
+              label: Text(_busy ? '提交中...' : '提交工单'),
             ),
           ],
         ),

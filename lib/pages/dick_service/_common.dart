@@ -26,17 +26,25 @@ class DickServicePanel extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.margin = const EdgeInsets.only(bottom: 12),
+    this.clipBehavior,
+    this.filled = false,
   });
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final EdgeInsetsGeometry margin;
+  final EdgeInsetsGeometry? margin;
+  final Clip? clipBehavior;
+  final bool filled;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: margin,
-      child: Padding(padding: padding, child: child),
-    );
+    final content = Padding(padding: padding, child: child);
+    return filled
+        ? Card.filled(
+            margin: margin,
+            clipBehavior: clipBehavior,
+            child: content,
+          )
+        : Card(margin: margin, clipBehavior: clipBehavior, child: content);
   }
 }
 
@@ -48,12 +56,16 @@ class DickServiceStateView extends StatelessWidget {
     this.detail,
     this.onRetry,
     this.retryLabel,
+    this.iconSize = 48,
+    this.useLargeTitle = false,
   });
   final IconData icon;
   final String title;
   final String? detail;
   final VoidCallback? onRetry;
   final String? retryLabel;
+  final double iconSize;
+  final bool useLargeTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -62,12 +74,18 @@ class DickServiceStateView extends StatelessWidget {
       padding: const EdgeInsets.all(24),
       children: [
         const SizedBox(height: 32),
-        Icon(icon, size: 48, color: Theme.of(context).colorScheme.outline),
+        Icon(
+          icon,
+          size: iconSize,
+          color: Theme.of(context).colorScheme.outline,
+        ),
         const SizedBox(height: 12),
         Text(
           title,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleMedium,
+          style: useLargeTitle
+              ? Theme.of(context).textTheme.titleLarge
+              : Theme.of(context).textTheme.titleMedium,
         ),
         if (detail != null) ...[
           const SizedBox(height: 8),
@@ -86,6 +104,42 @@ class DickServiceStateView extends StatelessWidget {
             ),
           ),
         ],
+      ],
+    );
+  }
+}
+
+class DickServiceEmptyView extends StatelessWidget {
+  const DickServiceEmptyView({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.onAction,
+    required this.actionLabel,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onAction;
+  final String actionLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SizedBox(height: 32),
+        Icon(icon),
+        const SizedBox(height: 12),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: FilledButton(onPressed: onAction, child: Text(actionLabel)),
+        ),
       ],
     );
   }

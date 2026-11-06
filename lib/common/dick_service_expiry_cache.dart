@@ -153,9 +153,10 @@ class DickServiceExpiryCacheStore {
     final expiredLock = prefs.getBool(kExpiredLock) ?? false;
     final storedSig = prefs.getString(kSubscribeCacheSignature);
 
-    // AOT validates a signature whenever any timestamp says that a cache
-    // exists. With all timestamps at zero, the stored signature is ignored.
-    var signatureValid = true;
+    // AOT field 0x1b is a signature-mismatch flag, not a validity flag.
+    // With no positive timestamp state it starts false; the valid branch then
+    // writes a current local-check watermark and its canonical signature.
+    var signatureMismatch = false;
     if (lastSubscribeSyncAt > 0 ||
         cachedExpiredAt > 0 ||
         lastLocalCheckAt > 0) {
@@ -166,27 +167,27 @@ class DickServiceExpiryCacheStore {
         lastSubscribeSyncAt,
         lastLocalCheckAt,
       );
-      signatureValid = storedSig == expected;
+      signatureMismatch = storedSig != expected;
     }
+    final signatureValid = !signatureMismatch;
 
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    bool isPastLocalCheckWindow = false;
-    if (lastLocalCheckAt > 0) {
-      // AOT checks (now + 60000) < lastLocalCheckAt. Values are epoch
-      // milliseconds, so this detects a clock rollback greater than 60s.
-      isPastLocalCheckWindow = nowMs + 60000 < lastLocalCheckAt;
-      if (!signatureValid || isPastLocalCheckWindow) {
-        await prefs.setBool(kExpiredLock, true);
-      } else {
-        // AOT rewrites the local-check/signature pair on every valid load.
-        await _saveLastLocalCheck(
-          cachedExpiredAt,
-          cachedHasActivePlan,
-          cachedPlanName,
-          lastSubscribeSyncAt,
-          lastLocalCheckAt,
-        );
-      }
+    // AOT checks (now + 60000) < a positive lastLocalCheckAt. Values
+    // are epoch milliseconds, detecting clock rollback greater than 60s.
+    final isPastLocalCheckWindow =
+        lastLocalCheckAt > 0 && nowMs + 60000 < lastLocalCheckAt;
+    if (signatureMismatch || isPastLocalCheckWindow) {
+      await prefs.setBool(kExpiredLock, true);
+    } else {
+      // AOT 0x687a50 leaves nowMs in x6 for _saveLastLocalCheck;
+      // advance the signed local-check watermark, not the old timestamp.
+      await _saveLastLocalCheck(
+        cachedExpiredAt,
+        cachedHasActivePlan,
+        cachedPlanName,
+        lastSubscribeSyncAt,
+        nowMs,
+      );
     }
 
     return DickServiceExpiryCache(
@@ -195,9 +196,9 @@ class DickServiceExpiryCacheStore {
       lastLocalCheckAt: lastLocalCheckAt,
       cachedHasActivePlan: cachedHasActivePlan,
       cachedPlanName: cachedPlanName,
-      // AOT's constructor field is the effective lock: persisted lock,
-      // signature failure, or clock rollback all make the cache expired.
-      expiredLock: expiredLock || !signatureValid || isPastLocalCheckWindow,
+      // AOT's constructor field 0x17 is the effective lock: persisted lock,
+      // signature mismatch, or clock rollback all make the cache expired.
+      expiredLock: expiredLock || signatureMismatch || isPastLocalCheckWindow,
       signatureValid: signatureValid,
       isPastLocalCheckWindow: isPastLocalCheckWindow,
     );

@@ -24,6 +24,7 @@ class FilesProvider : DocumentsProvider() {
                     DocumentsContract.Root.COLUMN_TITLE,
                     context?.getString(CommonR.string.app_name).orEmpty(),
                 )
+                .add(DocumentsContract.Root.COLUMN_SUMMARY, "Data")
                 .add(DocumentsContract.Root.COLUMN_DOCUMENT_ID, ROOT_DOCUMENT_ID)
         }
 

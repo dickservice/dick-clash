@@ -11,8 +11,13 @@ class _Adapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   final Map<String, Object?> responses;
   final Map<String, int> statusCodes;
+  final Map<String, Object?> rawResponses;
 
-  _Adapter({this.responses = const {}, this.statusCodes = const {}});
+  _Adapter({
+    this.responses = const {},
+    this.statusCodes = const {},
+    this.rawResponses = const {},
+  });
 
   @override
   Future<ResponseBody> fetch(
@@ -37,7 +42,11 @@ class _Adapter implements HttpClientAdapter {
     final statusCode =
         statusCodes[options.path] ?? statusCodes[options.uri.path] ?? 200;
     return ResponseBody.fromString(
-      jsonEncode({'data': data}),
+      jsonEncode(
+        rawResponses.containsKey(options.uri.path)
+            ? rawResponses[options.uri.path]
+            : {'data': data},
+      ),
       statusCode,
       headers: {
         'content-type': ['application/json'],
@@ -50,6 +59,534 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('user info unwrap preserves the AOT map type boundary', () async {
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl));
+    addTearDown(dio.close);
+    final api = DickServiceApi(dio: dio);
+    Object? payload;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) => handler.resolve(
+          Response<dynamic>(requestOptions: options, data: payload),
+        ),
+      ),
+    );
+
+    final typed = <String, dynamic>{'name': 'nested'};
+    payload = <String, dynamic>{'name': 'outer', 'data': typed};
+    expect(await api.fetchUserInfo('fixture'), same(typed));
+
+    for (final nested in <Map<dynamic, dynamic>>[
+      <dynamic, dynamic>{'name': 'nested'},
+      <int, dynamic>{1: 'nested'},
+    ]) {
+      final outer = <String, dynamic>{'name': 'outer', 'data': nested};
+      payload = outer;
+      expect(await api.fetchUserInfo('fixture'), same(outer));
+    }
+  });
+
+  test(
+    'remaining JSON requests preserve non-map validation branches',
+    () async {
+      for (final payload in ['verification page', <Object?>[], 7, null]) {
+        final adapter = _Adapter(
+          rawResponses: {
+            for (final path in [
+              DickServiceApi.epUserInfo,
+              DickServiceApi.epGetSubscribe,
+              DickServiceApi.epOrderFetch,
+              DickServiceApi.epTicketFetch,
+              DickServiceApi.epOrderSave,
+              DickServiceApi.epOrderCheckout,
+              DickServiceApi.epOrderCancel,
+              DickServiceApi.epResetSecurity,
+            ])
+              path: payload,
+          },
+        );
+        final dio = Dio(
+          BaseOptions(
+            baseUrl: DickServiceApi.baseUrl,
+            responseType: ResponseType.plain,
+          ),
+        )..httpClientAdapter = adapter;
+        final api = DickServiceApi(dio: dio);
+        final message = payload is String ? '返回了验证页面' : '返回格式异常';
+        for (final call in <Future<Object?> Function()>[
+          () => api.fetchUserInfo('fixture'),
+          () => api.getSubscribe('fixture'),
+          () => api.fetchOrders('fixture'),
+          () => api.fetchTickets('fixture'),
+          () => api.createOrder('fixture', 'month_price', 1),
+          () => api.checkoutOrder('fixture', 'fixture', 1),
+          () async {
+            await api.cancelOrder('fixture', 'fixture');
+            return null;
+          },
+          () => api.resetSecurity('fixture'),
+        ]) {
+          await expectLater(
+            call(),
+            throwsA(
+              predicate(
+                (error) =>
+                    error is Exception &&
+                    error is! DioException &&
+                    error.toString().contains(message),
+              ),
+            ),
+          );
+        }
+        expect(adapter.requests, hasLength(8));
+        expect(
+          adapter.requests.every(
+            (request) => request.responseType == ResponseType.json,
+          ),
+          isTrue,
+        );
+        dio.close();
+      }
+    },
+  );
+
+  test('order and ticket results are fixed-length but writable', () async {
+    for (final rows in [
+      <Object?>[],
+      <Object?>[
+        {'id': 1},
+      ],
+    ]) {
+      final adapter = _Adapter(
+        responses: {
+          DickServiceApi.epOrderFetch: rows,
+          DickServiceApi.epTicketFetch: rows,
+        },
+      );
+      final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+        ..httpClientAdapter = adapter;
+      final api = DickServiceApi(dio: dio);
+      final orders = await api.fetchOrders('fixture');
+      final tickets = await api.fetchTickets('fixture');
+      expect(
+        () => orders.add(DickServiceUserOrder.fromJson({'id': 2})),
+        throwsUnsupportedError,
+      );
+      expect(
+        () => tickets.add(DickServiceTicket.fromJson({'id': 2})),
+        throwsUnsupportedError,
+      );
+      if (rows.isNotEmpty) {
+        final order = DickServiceUserOrder.fromJson({'id': 3});
+        final ticket = DickServiceTicket.fromJson({'id': 3});
+        orders[0] = order;
+        tickets[0] = ticket;
+        expect(orders.single, same(order));
+        expect(tickets.single, same(ticket));
+        expect(() => orders.removeLast(), throwsUnsupportedError);
+        expect(() => tickets.removeLast(), throwsUnsupportedError);
+      }
+      dio.close();
+    }
+  });
+
+  test(
+    'reset prefers String data before outer URL and preserves gates',
+    () async {
+      for (final entry in [
+        (
+          {'data': 'https://new.example/sub', 'url': 'https://old.example/sub'},
+          'https://new.example/sub',
+        ),
+        (
+          {'data': 'no URL', 'url': 'https://old.example/sub'},
+          'https://old.example/sub',
+        ),
+        (
+          {
+            'data': {'url': 'https://new.example/sub'},
+            'url': 'https://old.example/sub',
+          },
+          'https://new.example/sub',
+        ),
+      ]) {
+        final adapter = _Adapter(
+          rawResponses: {DickServiceApi.epResetSecurity: entry.$1},
+        );
+        final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+          ..httpClientAdapter = adapter;
+        expect(
+          await DickServiceApi(dio: dio).resetSecurity('fixture'),
+          entry.$2,
+        );
+        dio.close();
+      }
+      for (final envelope in [
+        {'data': <String, Object?>{}, 'url': 'https://old.example/sub'},
+        {'status': 'fail', 'data': 'https://new.example/sub'},
+      ]) {
+        final adapter = _Adapter(
+          rawResponses: {DickServiceApi.epResetSecurity: envelope},
+        );
+        final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+          ..httpClientAdapter = adapter;
+        await expectLater(
+          DickServiceApi(dio: dio).resetSecurity('fixture'),
+          throwsException,
+        );
+        dio.close();
+      }
+    },
+  );
+
+  test('empty subscription token returns null without requesting', () async {
+    final adapter = _Adapter();
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    expect(
+      await DickServiceApi(dio: dio).fetchSubscribeUrlFromAuthData(''),
+      isNull,
+    );
+    expect(adapter.requests, isEmpty);
+    dio.close();
+  });
+
+  test('list APIs filter non-Map rows before AOT mapping', () async {
+    final adapter = _Adapter(
+      responses: {
+        DickServiceApi.epPlanFetch: [
+          null,
+          7,
+          'junk',
+          [],
+          {'id': 1, 'name': 'Plan'},
+          {'id': 2, 'show': false},
+        ],
+        DickServiceApi.epOrderFetch: {
+          'orders': [
+            null,
+            'junk',
+            {'trade_no': 'T1'},
+          ],
+        },
+        DickServiceApi.epTicketFetch: {
+          'tickets': [
+            7,
+            [],
+            {'id': 2, 'subject': 'Help'},
+          ],
+        },
+      },
+    );
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = DickServiceApi(dio: dio);
+    expect((await api.fetchPlans()).single.name, 'Plan');
+    expect((await api.fetchOrders('auth')).single.tradeNo, 'T1');
+    expect((await api.fetchTickets('auth')).single.subject, 'Help');
+    dio.close();
+  });
+
+  test('ticket reply status recognizes one, not two, as replied', () {
+    for (final entry in {
+      0: '等待回复',
+      1: '已回复',
+      2: '回复状态 2',
+      -1: '回复状态 -1',
+    }.entries) {
+      expect(
+        DickServiceTicket.fromJson({'reply_status': entry.key}).replyStatusText,
+        entry.value,
+      );
+    }
+  });
+
+  test('audited JSON requests preserve non-map validation branches', () async {
+    for (final payload in ['verification page', <Object?>[], 7, null]) {
+      final adapter = _Adapter(
+        rawResponses: {
+          for (final path in [
+            DickServiceApi.epPlanFetch,
+            DickServiceApi.epLogin,
+            DickServiceApi.epGiftCardRedeem,
+            DickServiceApi.epTicketSave,
+          ])
+            path: payload,
+        },
+      );
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: DickServiceApi.baseUrl,
+          responseType: ResponseType.plain,
+        ),
+      )..httpClientAdapter = adapter;
+      final api = DickServiceApi(dio: dio);
+      final message = payload is String ? '返回了验证页面' : '返回格式异常';
+      for (final call in <Future<Object?> Function()>[
+        () => api.fetchPlans(),
+        () => api.login('fixture', 'fixture'),
+        () => api.redeemGiftCard('fixture', 'fixture'),
+        () async {
+          await api.createTicket(
+            'fixture',
+            level: 1,
+            message: 'fixture',
+            subject: 'fixture',
+          );
+          return null;
+        },
+      ]) {
+        await expectLater(
+          call(),
+          throwsA(
+            predicate(
+              (error) =>
+                  error is Exception &&
+                  error is! DioException &&
+                  error.toString().contains(message),
+            ),
+          ),
+        );
+      }
+      expect(
+        adapter.requests.every(
+          (request) => request.responseType == ResponseType.json,
+        ),
+        isTrue,
+      );
+      dio.close();
+    }
+  });
+
+  test(
+    'login subscription JSON request preserves non-map validation',
+    () async {
+      final adapter = _Adapter(
+        responses: {
+          DickServiceApi.epLogin: {'token': 'fixture'},
+        },
+        rawResponses: {DickServiceApi.epGetSubscribe: 'verification page'},
+      );
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: DickServiceApi.baseUrl,
+          responseType: ResponseType.plain,
+        ),
+      )..httpClientAdapter = adapter;
+      await expectLater(
+        DickServiceApi(dio: dio).login('fixture', 'fixture'),
+        throwsA(predicate((error) => error.toString().contains('返回了验证页面'))),
+      );
+      expect(adapter.requests, hasLength(2));
+      expect(
+        adapter.requests.every(
+          (request) => request.responseType == ResponseType.json,
+        ),
+        isTrue,
+      );
+      dio.close();
+    },
+  );
+
+  test('checkout preserves AOT outer fallback only for non-Map data', () {
+    for (final data in [null, 7, 'not payment']) {
+      expect(
+        DickServiceApi.parseCheckoutResponse({
+          'data': data,
+          'payment_url': 'https://pay.example/x',
+        }),
+        {'url': 'https://pay.example/x'},
+      );
+    }
+    expect(
+      DickServiceApi.parseCheckoutResponse({'html': '<form>fixture</form>'}),
+      {'html': '<form>fixture</form>'},
+    );
+    expect(
+      () => DickServiceApi.parseCheckoutResponse({
+        'data': <String, dynamic>{},
+        'url': 'https://pay.example/x',
+      }),
+      throwsException,
+    );
+    expect(
+      () => DickServiceApi.parseCheckoutResponse({
+        'status': 'fail',
+        'url': 'https://pay.example/x',
+      }),
+      throwsException,
+    );
+  });
+
+  test('recursive payment maps retain the AOT key conversion boundary', () {
+    for (final field in ['url', 'html']) {
+      final value = field == 'url'
+          ? 'https://pay.example/fixture'
+          : '<form>fixture</form>';
+      expect(
+        DickServiceApi.parseCheckoutResponse({
+          'nested': <dynamic, dynamic>{field: value},
+        }),
+        {field: value},
+      );
+      expect(
+        () => DickServiceApi.parseCheckoutResponse({
+          'nested': <dynamic, dynamic>{field: value, 1: 'invalid key'},
+        }),
+        throwsA(isA<TypeError>()),
+      );
+    }
+  });
+
+  test('recursive auth maps retain the AOT key conversion boundary', () async {
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl));
+    addTearDown(dio.close);
+    final api = DickServiceApi(dio: dio);
+    var invalidKey = false;
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) => handler.resolve(
+          Response<dynamic>(
+            requestOptions: options,
+            data: options.uri.path == DickServiceApi.epLogin
+                ? <String, dynamic>{
+                    'nested': <dynamic, dynamic>{
+                      'token': 'fixture',
+                      if (invalidKey) 1: 'invalid key',
+                    },
+                  }
+                : <String, dynamic>{'url': 'https://example.com/sub'},
+          ),
+        ),
+      ),
+    );
+    expect((await api.login('fixture', 'fixture')).token, 'fixture');
+    invalidKey = true;
+    await expectLater(
+      api.login('fixture', 'fixture'),
+      throwsA(
+        predicate(
+          (error) =>
+              error is Exception &&
+              error.toString().contains('is not a subtype of type'),
+        ),
+      ),
+    );
+  });
+
+  test('embedded URL matching ignores case and excludes apostrophes', () {
+    expect(
+      DickServiceApi.parseCheckoutResponse({
+        'data': "go 'HTTPS://pay.example/x' now",
+      }),
+      {'url': 'HTTPS://pay.example/x'},
+    );
+    // Original prefix shortcut still returns the entire trimmed input.
+    expect(
+      DickServiceApi.parseCheckoutResponse({
+        'data': " https://pay.example/x' trailing ",
+      }),
+      {'url': "https://pay.example/x' trailing"},
+    );
+  });
+
+  test('ticket updated timestamp does not fall back to created timestamp', () {
+    expect(DickServiceTicket.fromJson({'created_at': 123}).updatedAt, '');
+    expect(DickServiceTicket.fromJson({'updated_at': 456}).updatedAt, '456');
+  });
+
+  test('nested lists prefer inner data', () async {
+    final adapter = _Adapter(
+      responses: {
+        DickServiceApi.epOrderFetch: {
+          'data': [
+            {'trade_no': 'inner'},
+          ],
+          'orders': [
+            {'trade_no': 'outer'},
+          ],
+        },
+        DickServiceApi.epTicketFetch: {
+          'data': [
+            {'subject': 'inner'},
+          ],
+          'tickets': [
+            {'subject': 'outer'},
+          ],
+        },
+      },
+    );
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = DickServiceApi(dio: dio);
+    expect((await api.fetchOrders('fixture')).single.tradeNo, 'inner');
+    expect((await api.fetchTickets('fixture')).single.subject, 'inner');
+    dio.close();
+  });
+
+  test('non-list inner data does not fall back to valid lists', () async {
+    final adapter = _Adapter(
+      responses: {
+        DickServiceApi.epOrderFetch: {'data': false, 'orders': []},
+        DickServiceApi.epTicketFetch: {'data': 1, 'tickets': []},
+      },
+    );
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = DickServiceApi(dio: dio);
+    await expectLater(api.fetchOrders('fixture'), throwsException);
+    await expectLater(api.fetchTickets('fixture'), throwsException);
+    dio.close();
+  });
+
+  test(
+    'signature canonical body follows the AOT non-Map string path',
+    () async {
+      final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl));
+      addTearDown(dio.close);
+      DickServiceApi(dio: dio);
+      final requests = <RequestOptions>[];
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            requests.add(options);
+            handler.resolve(Response<void>(requestOptions: options));
+          },
+        ),
+      );
+      for (final body in <Object?>[
+        null,
+        {'amount': 1},
+        <int>[65, 66],
+        Uint8List.fromList([65, 66]),
+        <int>[],
+        'fixture',
+        12,
+      ]) {
+        await dio.post<void>('/fixture?mode=offline', data: body);
+        final request = requests.last;
+        final bytes = body == null
+            ? const <int>[]
+            : utf8.encode(body is Map ? jsonEncode(body) : body.toString());
+        final canonical = [
+          'POST',
+          '/fixture?mode=offline',
+          request.headers['X-Client-Ts'],
+          request.headers['X-Client-Nonce'],
+          sha256.convert(bytes).toString(),
+        ].join('\n');
+        expect(
+          request.headers['X-Client-Sign'],
+          Hmac(
+            sha256,
+            utf8.encode(DickServiceApi.hmacKeyHexLike),
+          ).convert(utf8.encode(canonical)).toString(),
+          reason: 'body type: ${body.runtimeType}',
+        );
+      }
+    },
+  );
+
   test(
     'subscription joins both observed GET payloads and signs the requests',
     () async {
@@ -109,7 +646,7 @@ void main() {
     },
   );
 
-  test('AOT plan prices are period-keyed positive cents', () {
+  test('AOT plan prices are label-keyed positive cents', () {
     final plan = DickServicePlan.fromJson({
       'id': 7,
       'name': 'Example',
@@ -119,6 +656,7 @@ void main() {
       'year_price': -1,
       'two_year_price': '1.5',
     });
+    expect(plan.prices, {'月付': 100, '季付': 250});
     expect(plan.priceOptions.map((option) => option.id), ['月付', '季付']);
     expect(plan.priceOptions.map((option) => option.period), [
       'month_price',
@@ -129,6 +667,23 @@ void main() {
     expect(plan.priceOptions[1].formattedPrice, '¥2.50');
   });
 
+  test(
+    'plan options resolve labels in insertion order and reject unknowns',
+    () {
+      final plan = DickServicePlan.fromJson({});
+      plan.prices.addAll({'年付': 900, '月付': 100});
+      final options = plan.priceOptions;
+      expect(options.map((option) => option.id), ['年付', '月付']);
+      expect(options.map((option) => option.period), [
+        'year_price',
+        'month_price',
+      ]);
+      expect(() => options.add(options.first), throwsUnsupportedError);
+      plan.prices['unknown'] = 1;
+      expect(() => plan.priceOptions, throwsStateError);
+    },
+  );
+
   test('typed list methods unwrap AOT response shapes', () async {
     final adapter = _Adapter(
       responses: {
@@ -137,7 +692,7 @@ void main() {
         ],
         DickServiceApi.epOrderFetch: {
           'orders': [
-            {'trade_no': 'T1', 'plan_name': 'Plan', 'status': 6},
+            {'trade_no': 'T1', 'plan_name': 'Plan', 'status': 3},
           ],
         },
         DickServiceApi.epTicketFetch: [
@@ -160,17 +715,60 @@ void main() {
     dio.close();
   });
 
+  test('order status text maps the AOT closed code and fallback code', () {
+    for (final entry in {3: '已关闭', 6: '状态 6'}.entries) {
+      final order = DickServiceUserOrder.fromJson({
+        'trade_no': 'T${entry.key}',
+        'status': entry.key,
+      });
+      expect(order.statusText, entry.value);
+    }
+  });
+
+  test('list APIs still convert retained Maps to string-keyed maps', () async {
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl));
+    final invalid = <dynamic, dynamic>{1: 'invalid key'};
+    final payloads = <String, Object?>{
+      DickServiceApi.epPlanFetch: {
+        'data': [invalid],
+      },
+      DickServiceApi.epOrderFetch: {
+        'data': {
+          'orders': [invalid],
+        },
+      },
+      DickServiceApi.epTicketFetch: {
+        'data': {
+          'tickets': [invalid],
+        },
+      },
+    };
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) => handler.resolve(
+          Response<dynamic>(
+            requestOptions: options,
+            data: payloads[options.uri.path],
+          ),
+        ),
+      ),
+    );
+    final api = DickServiceApi(dio: dio);
+
+    await expectLater(api.fetchPlans(), throwsA(isA<Error>()));
+    await expectLater(api.fetchOrders('auth'), throwsA(isA<Error>()));
+    await expectLater(api.fetchTickets('auth'), throwsA(isA<Error>()));
+    dio.close();
+  });
+
   test(
-    'typed list methods reject non-map elements like AOT conversion',
+    'fetchPlans keeps the AOT list-shape error for failed envelopes',
     () async {
       final adapter = _Adapter(
-        responses: {
-          DickServiceApi.epPlanFetch: ['invalid'],
-          DickServiceApi.epOrderFetch: {
-            'orders': ['invalid'],
-          },
-          DickServiceApi.epTicketFetch: {
-            'tickets': ['invalid'],
+        rawResponses: {
+          DickServiceApi.epPlanFetch: {
+            'status': 'fail',
+            'message': 'server-side failure',
           },
         },
       );
@@ -178,9 +776,16 @@ void main() {
         ..httpClientAdapter = adapter;
       final api = DickServiceApi(dio: dio);
 
-      await expectLater(api.fetchPlans(), throwsA(isA<TypeError>()));
-      await expectLater(api.fetchOrders('auth'), throwsA(isA<TypeError>()));
-      await expectLater(api.fetchTickets('auth'), throwsA(isA<TypeError>()));
+      await expectLater(
+        api.fetchPlans(),
+        throwsA(
+          predicate(
+            (error) =>
+                error is Exception &&
+                error.toString() == 'Exception: 套餐列表返回格式异常',
+          ),
+        ),
+      );
       dio.close();
     },
   );
@@ -191,7 +796,27 @@ void main() {
       'transfer_enable': 0,
       'prices': {'reset_traffic': 4096},
     });
-    expect(subscribe.resetPrice, 0);
+    expect(
+      subscribe.resetPrice,
+      isNull,
+      reason: 'AOT 0x686cf4 skips reset-price extraction without a plan map',
+    );
+    expect(
+      DickServiceSubscribe.fromJson({
+        'plan_id': 1,
+        'reset_price': 700,
+      }).resetPrice,
+      isNull,
+      reason: 'root reset_price is ignored when AOT has no selected plan',
+    );
+    expect(
+      DickServiceSubscribe.fromJson({
+        'plan_id': 1,
+        'plan': <String, dynamic>{},
+      }).resetPrice,
+      0,
+      reason: 'AOT _intValue(null) is reached when a plan map exists',
+    );
     final selectedPlan = DickServiceSubscribe.fromJson({
       'plan_id': 1,
       'plan': {
@@ -310,8 +935,8 @@ void main() {
         d: 0,
         planId: 1,
       ).remainingTimeText(),
-      '已过期',
-      reason: 'AOT checks a negative duration before truncating it with inDays',
+      '今天到期',
+      reason: 'AOT truncates duration to whole days before checking sign',
     );
     expect(
       subscribe.normalizedExpiredAt(),
@@ -366,6 +991,70 @@ void main() {
       'invite_rewards': {'余额': 100},
     });
     expect(result.summary, '兑换成功：会员礼品卡；套餐: 月付；邀请奖励：余额: 100');
+  });
+
+  test('gift rewards copy maps shallowly and preserve insertion order', () {
+    final nested = <String, dynamic>{'days': 30};
+    final rewards = <dynamic, dynamic>{'second': nested, 'first': 0};
+    final invite = <dynamic, dynamic>{'bonus': false};
+    final result = DickServiceGiftCardRedeemResult.fromJson({
+      'rewards': rewards,
+      'invite_rewards': invite,
+    });
+    rewards['later'] = 1;
+    invite.clear();
+    expect(result.rewards.keys, ['second', 'first']);
+    expect(result.rewards['second'], same(nested));
+    expect(result.inviteRewards, {'bonus': false});
+    result.rewards['writable'] = true;
+    expect(rewards.containsKey('writable'), isFalse);
+    expect(
+      () => DickServiceGiftCardRedeemResult.fromJson({
+        'rewards': <dynamic, dynamic>{1: 'invalid key'},
+      }),
+      throwsA(isA<TypeError>()),
+    );
+    expect(
+      () => DickServiceGiftCardRedeemResult.fromJson({
+        'invite_rewards': <dynamic, dynamic>{1: 'invalid key'},
+      }),
+      throwsA(isA<TypeError>()),
+    );
+  });
+
+  test('gift non-Map rewards use immutable empty maps', () {
+    final result = DickServiceGiftCardRedeemResult.fromJson({
+      'message': 7,
+      'template_name': false,
+      'rewards': [],
+      'invite_rewards': 'invalid',
+    });
+    expect(result.message, '7');
+    expect(result.templateName, 'false');
+    expect(result.summary, '7：false');
+    expect(() => result.rewards['x'] = 1, throwsUnsupportedError);
+    expect(() => result.inviteRewards['x'] = 1, throwsUnsupportedError);
+    expect(DickServiceGiftCardRedeemResult.fromJson({}).summary, '兑换成功');
+  });
+
+  test('gift summary filters only null and empty reward text', () {
+    final result = DickServiceGiftCardRedeemResult.fromJson({
+      'rewards': {
+        'null': null,
+        'empty': '',
+        'zero': 0,
+        'false': false,
+        'space': ' ',
+      },
+      'invite_rewards': {'empty': ''},
+    });
+    expect(result.summary, '兑换成功：zero: 0，false: false，space:  ；邀请奖励：');
+    expect(
+      DickServiceGiftCardRedeemResult.fromJson({
+        'rewards': {'empty': ''},
+      }).summary,
+      '兑换成功：',
+    );
   });
 
   test('order model exposes fields needed by APK payable-order fallback', () {
@@ -427,6 +1116,19 @@ void main() {
     expect(plan.priceOptions.single.price, 100);
   });
 
+  test(
+    'plan tags and content preview follow AOT string and line boundaries',
+    () {
+      final plan = DickServicePlan.fromJson({
+        'tags': [null, 1, false],
+        'content': ' **line one** \n\n *line two* \n',
+      });
+      expect(plan.tags, ['null', '1', 'false']);
+      expect(plan.contentPreview, 'line one\nline two');
+      expect(DickServicePlan.fromJson({'tags': 'invalid'}).tags, isEmpty);
+    },
+  );
+
   test('model string and order fallbacks preserve AOT behavior', () {
     expect(
       DickServiceTicket.fromJson({'subject': ' Ticket '}).subject,
@@ -434,7 +1136,8 @@ void main() {
     );
     expect(DickServiceTicket.fromJson({'subject': ''}).subject, '');
     expect(DickServiceTicket.fromJson({'subject': 42}).subject, '42');
-    expect(DickServiceTicket.fromJson({'created_at': 123}).updatedAt, '123');
+    // AOT 0x920a08 discards created_at before updated_at lookup.
+    expect(DickServiceTicket.fromJson({'created_at': 123}).updatedAt, '');
     expect(
       DickServiceTicket.fromJson({
         'created_at': 'old',
@@ -495,21 +1198,24 @@ void main() {
     );
   });
 
-  test('signature nonce is UUID v4 formatted', () async {
+  test('signature nonce is 16 secure random bytes encoded as hex', () async {
     final adapter = _Adapter();
     final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
       ..httpClientAdapter = adapter;
     final api = DickServiceApi(dio: dio);
     await api.fetchUserInfo('auth');
-    final nonce = adapter.requests.single.headers['X-Client-Nonce'] as String;
-    expect(
-      nonce,
-      matches(
-        RegExp(
-          r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
-        ),
-      ),
-    );
+    await api.fetchUserInfo('auth');
+    final nonces = adapter.requests
+        .map((request) => request.headers['X-Client-Nonce'] as String)
+        .toList();
+    for (final nonce in nonces) {
+      expect(
+        nonce,
+        matches(RegExp(r'^[0-9a-f]{32}$')),
+        reason: 'AOT 0xc14c20 uses secure bytes + padded hex + join, not UUID',
+      );
+    }
+    expect(nonces[0], isNot(nonces[1]));
     dio.close();
   });
 
@@ -539,29 +1245,17 @@ void main() {
     },
   );
 
-  test(
-    'login keeps an HTTP 422 response on the AOT normal-response path',
-    () async {
-      final adapter = _Adapter(statusCodes: {DickServiceApi.epLogin: 422});
-      final dio = Dio(
-        BaseOptions(
-          baseUrl: DickServiceApi.baseUrl,
-          validateStatus: (status) => status != null && status < 500,
-        ),
-      )..httpClientAdapter = adapter;
-      final api = DickServiceApi(dio: dio);
-      await expectLater(
-        api.login('mail@example.com', 'secret'),
-        throwsA(
-          predicate(
-            (error) =>
-                error.toString().contains('没有可用的 Dick Service 登录入口，请稍后重试：'),
-          ),
-        ),
-      );
-      dio.close();
-    },
-  );
+  test('login maps HTTP 422 to the AOT credential error', () async {
+    final adapter = _Adapter(statusCodes: {DickServiceApi.epLogin: 422});
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    final api = DickServiceApi(dio: dio);
+    await expectLater(
+      api.login('mail@example.com', 'secret'),
+      throwsA(predicate((error) => error.toString() == 'Exception: 账号或密码错误')),
+    );
+    dio.close();
+  });
 
   test(
     'login wraps non-credential failures after exhausting endpoints',
@@ -614,6 +1308,37 @@ void main() {
     dio.close();
   });
 
+  test('order coupon omission checks emptiness without trimming', () async {
+    final adapter = _Adapter(
+      responses: {
+        DickServiceApi.epOrderSave: {'trade_no': 'T1'},
+      },
+    );
+    final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+      ..httpClientAdapter = adapter;
+    addTearDown(dio.close);
+    final api = DickServiceApi(dio: dio);
+
+    for (final coupon in <String?>[null, '', '   ']) {
+      final order = await api.createOrder(
+        'auth',
+        'month_price',
+        7,
+        couponCode: coupon,
+      );
+      expect(order.tradeNo, 'T1');
+    }
+    expect(adapter.requests, hasLength(3));
+    for (final request in adapter.requests.take(2)) {
+      expect(request.data, {'plan_id': 7, 'period': 'month_price'});
+    }
+    expect(adapter.requests.last.data, {
+      'plan_id': 7,
+      'period': 'month_price',
+      'coupon_code': '   ',
+    });
+  });
+
   test('write methods use the AOT-observed bodies', () async {
     final adapter = _Adapter(
       responses: {
@@ -654,6 +1379,10 @@ void main() {
       'coupon_code': 'SAVE',
     });
     expect(adapter.requests[1].data, {'plan_id': 7, 'period': 'reset_price'});
+    expect(adapter.requests[1].method, 'POST');
+    expect(adapter.requests[1].path, DickServiceApi.epOrderSave);
+    expect(adapter.requests[1].responseType, ResponseType.json);
+    expect(adapter.requests[1].headers['Accept'], 'application/json');
     expect(adapter.requests[2].data, {'trade_no': 'T1', 'method': 3});
     expect(adapter.requests[3].data, {'code': 'GIFT'});
     expect(adapter.requests[4].data, {

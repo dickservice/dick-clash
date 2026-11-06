@@ -43,7 +43,7 @@ mixin CoreInterface {
 
   Future<ExternalProvider?> getExternalProvider(String externalProviderName);
 
-  Future<String> updateGeoData(String type);
+  Future<String> updateGeoData(String type, {String? name});
 
   Future<String> sideLoadExternalProvider({
     required String providerName,
@@ -234,8 +234,11 @@ abstract class CoreHandlerInterface with CoreInterface {
   }
 
   @override
-  Future<String> updateGeoData(String type) async {
-    return _invokeMessage(method: CoreMethod.updateGeoData, arguments: type);
+  Future<String> updateGeoData(String type, {String? name}) async {
+    return _invokeMessage(
+      method: CoreMethod.updateGeoData,
+      arguments: name == null ? type : {'geo-type': type, 'geo-name': name},
+    );
   }
 
   @override
@@ -322,13 +325,13 @@ abstract class CoreHandlerInterface with CoreInterface {
   }
 
   @override
-  FutureOr<void> startLog() {
-    _invokeMethod(method: CoreMethod.startLog);
+  Future<void> startLog() async {
+    await _invokeMethod<bool>(method: CoreMethod.startLog);
   }
 
   @override
-  FutureOr<void> stopLog() {
-    _invokeMethod<bool>(method: CoreMethod.stopLog);
+  Future<void> stopLog() async {
+    await _invokeMethod<bool>(method: CoreMethod.stopLog);
   }
 
   @override

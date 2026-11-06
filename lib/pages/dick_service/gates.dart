@@ -132,7 +132,26 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
   late final DickServiceApi _api = widget.api ?? DickServiceApi();
   Timer? _timer;
   bool _checking = false;
+  bool _expiryShown = false;
   String? _message;
+
+  void _showExpired(String message) {
+    // AOT 0x687634..0x687644: one presentation until a healthy/no-auth
+    // check resets field_27. Opening the renewal route does not reset it.
+    if (_expiryShown || !mounted) return;
+    setState(() {
+      _expiryShown = true;
+      _message = message;
+    });
+  }
+
+  void _clearExpired() {
+    if (!mounted) return;
+    setState(() {
+      _expiryShown = false;
+      _message = null;
+    });
+  }
 
   @override
   void initState() {
@@ -164,23 +183,20 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
       final auth = prefs.getString(kDickServiceAuthDataKey);
       if (auth == null || auth.isEmpty) {
         await store.clearSubscribeCache();
-        if (mounted) setState(() => _message = null);
+        _clearExpired();
         return;
       }
       final cache = await store.load();
       if (cache.isExpired) {
-        if (mounted) {
-          setState(
-            () => _message =
-                (!cache.signatureValid || cache.isPastLocalCheckWindow)
-                ? '账号状态校验异常，请联网重新登录或续费后再使用'
-                : '您的套餐已到期，请续费以继续使用',
-          );
-        }
+        _showExpired(
+          (!cache.signatureValid || cache.isPastLocalCheckWindow)
+              ? '账号状态校验异常，请联网重新登录或续费后再使用'
+              : '您的套餐已到期，请续费以继续使用',
+        );
         if (force && !cache.shouldRefresh()) return;
       } else {
         if (mounted && (_message != null || force)) {
-          setState(() => _message = null);
+          _clearExpired();
         }
         if (!cache.shouldRefresh(force: force)) return;
       }
@@ -193,19 +209,18 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
           isExpired: subscribe.isExpired(),
         ),
       );
-      if (mounted) {
-        setState(
-          () => _message = subscribe.isExpired() ? '您的套餐已到期，请续费以继续使用' : null,
-        );
+      if (subscribe.isExpired()) {
+        _showExpired('您的套餐已到期，请续费以继续使用');
+      } else if (mounted && (_message != null || force)) {
+        _clearExpired();
       }
     } catch (_) {
       final prefs = await preferences.sharedPreferencesCompleter.future;
       if (prefs == null) return;
       final cache = await DickServiceExpiryCacheStore(prefs).load();
       if (cache.isExpired && mounted) {
-        setState(
-          () =>
-              _message = (!cache.signatureValid || cache.isPastLocalCheckWindow)
+        _showExpired(
+          (!cache.signatureValid || cache.isPastLocalCheckWindow)
               ? '账号状态校验异常，请联网重新登录或续费后再使用'
               : '您的套餐已到期，请续费以继续使用',
         );

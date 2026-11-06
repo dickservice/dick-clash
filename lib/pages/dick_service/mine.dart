@@ -56,9 +56,20 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
     final prefs = await preferences.sharedPreferencesCompleter.future;
     final token = widget.token ?? prefs?.getString(kDickServiceAuthDataKey);
     if (token == null || token.isEmpty) {
-      throw StateError('请先在商城登录/购买一次，再查看我的套餐');
+      throw Exception('请先在商城登录/购买一次，再查看我的套餐');
     }
-    return _api.fetchSubscribe(token);
+    final subscribe = await _api.fetchSubscribe(token);
+    if (prefs != null) {
+      await DickServiceExpiryCacheStore(prefs).saveSubscribe(
+        DickServiceSubscribeCompat(
+          planName: subscribe.planName,
+          hasActivePlan: subscribe.hasActivePlan,
+          expiredAtMs: subscribe.normalizedExpiredAt(),
+          isExpired: subscribe.isExpired(),
+        ),
+      );
+    }
+    return subscribe;
   }
 
   Future<void> _redeemGiftCard() async {
@@ -85,7 +96,7 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
         IconButton(
           onPressed: _redeemGiftCard,
           tooltip: '兑换码',
-          icon: const Icon(Icons.card_giftcard),
+          icon: const Icon(Icons.card_giftcard_outlined),
         ),
         IconButton(
           onPressed: _logout,
@@ -103,7 +114,7 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
         child: FutureBuilder<DickServiceSubscribe>(
           future: _future,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
+            if (snapshot.connectionState != ConnectionState.done) {
               return const Center(child: CircularProgressIndicator());
             }
             if (snapshot.hasError) {
@@ -113,8 +124,7 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
             final showRenewalAlert = subscribe.shouldWarnRenewal();
             final showTrafficAlert = subscribe.shouldWarnTrafficReset();
             return ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
                 _PlanSummaryCard(subscribe: subscribe),
                 if (showRenewalAlert || showTrafficAlert) ...[
@@ -143,13 +153,15 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
   Future<String> _token() async {
     final prefs = await preferences.sharedPreferencesCompleter.future;
     final token = widget.token ?? prefs?.getString(kDickServiceAuthDataKey);
-    if (token == null || token.isEmpty) throw StateError('登录已失效，请重新登录');
+    if (token == null || token.isEmpty) {
+      throw Exception('登录已失效，请重新登录');
+    }
     return token;
   }
 
   Future<void> _resetTraffic(DickServiceSubscribe subscribe) async {
     final price = subscribe.resetPrice;
-    if (subscribe.planId <= 0 || price <= 0) {
+    if (subscribe.planId <= 0 || price == null || price <= 0) {
       _showMessage('当前套餐没有可用的重置流量价格，请到官网处理');
       return;
     }
@@ -285,15 +297,26 @@ class _PlanSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return Card.filled(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                const Icon(Icons.workspace_premium_outlined),
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Icon(
+                    Icons.workspace_premium_outlined,
+                    color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  ),
+                ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -301,36 +324,36 @@ class _PlanSummaryCard extends StatelessWidget {
                     children: [
                       Text(
                         '当前套餐',
-                        style: Theme.of(context).textTheme.labelLarge,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         subscribe.planName,
-                        style: Theme.of(context).textTheme.titleMedium,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ],
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                _InfoTile(
-                  icon: Icons.schedule_outlined,
-                  label: '剩余时间',
-                  value: subscribe.remainingTimeText(),
-                ),
-                if (subscribe.resetDay != null)
-                  _InfoTile(
-                    icon: Icons.restart_alt,
-                    label: '重置流量',
-                    value: '${subscribe.resetDay} 天后',
-                  ),
-              ],
+            const SizedBox(height: 18),
+            _InfoTile(
+              icon: Icons.event_available_outlined,
+              label: '剩余时间',
+              value: subscribe.remainingTimeText(),
             ),
+            if (subscribe.resetDay != null) ...[
+              const SizedBox(height: 10),
+              _InfoTile(
+                icon: Icons.restart_alt,
+                label: '重置流量',
+                value: '${subscribe.resetDay} 天后',
+              ),
+            ],
           ],
         ),
       ),
@@ -352,17 +375,22 @@ class _InfoTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: MainAxisSize.max,
       children: [
-        Icon(icon, color: Theme.of(context).colorScheme.outline),
-        const SizedBox(width: 8),
-        Text(label, style: Theme.of(context).textTheme.bodySmall),
-        const SizedBox(width: 6),
+        Icon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const Spacer(),
         Text(
           value,
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
+          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800),
         ),
       ],
     );
@@ -382,9 +410,9 @@ class _TrafficCard extends StatelessWidget {
             0.0,
             1.0,
           );
-    return Card(
+    return Card.filled(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -392,14 +420,14 @@ class _TrafficCard extends StatelessWidget {
               '剩余流量',
               style: Theme.of(
                 context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             Text(
               subscribe.formattedRemainingTraffic,
               style: Theme.of(
                 context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+              ).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 12),
             LinearProgressIndicator(value: usedRatio),
@@ -408,13 +436,35 @@ class _TrafficCard extends StatelessWidget {
               spacing: 12,
               runSpacing: 8,
               children: [
-                Chip(label: Text('已用 ${subscribe.formattedUsedTraffic}')),
-                Chip(label: Text('总量 ${subscribe.formattedTotalTraffic}')),
+                _TrafficChip(
+                  label: '已用',
+                  value: subscribe.formattedUsedTraffic,
+                ),
+                _TrafficChip(
+                  label: '总量',
+                  value: subscribe.formattedTotalTraffic,
+                ),
               ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _TrafficChip extends StatelessWidget {
+  const _TrafficChip({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      label: Text('$label $value'),
+      clipBehavior: Clip.none,
+      visualDensity: VisualDensity.compact,
     );
   }
 }
@@ -431,7 +481,7 @@ class _AccountAlertCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Card(
+    return Card.filled(
       color: colors.tertiaryContainer,
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -449,20 +499,20 @@ class _AccountAlertCard extends StatelessWidget {
                   '账号提醒',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     color: colors.onTertiaryContainer,
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ],
             ),
             if (subscribe.shouldWarnRenewal()) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
                 '套餐即将到期：${subscribe.remainingTimeText()}，请及时续费。续费仅增加时长，不增加当月流量。',
                 style: TextStyle(color: colors.onTertiaryContainer),
               ),
             ],
             if (subscribe.shouldWarnTrafficReset()) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
                 '流量剩余不足 10%：剩余 ${subscribe.formattedRemainingTraffic}。重置流量仅重置当月流量，不增加时长。',
                 style: TextStyle(color: colors.onTertiaryContainer),
@@ -498,32 +548,35 @@ class _MineActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final errorColor = Theme.of(context).colorScheme.error;
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.card_giftcard),
-            title: const Text('兑换码兑换'),
-            subtitle: const Text('对接官网兑换码，兑换成功后自动刷新套餐信息'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onRedeemGiftCard,
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.security_update_good),
-            title: const Text('重置订阅'),
-            subtitle: const Text('重置旧订阅链接；软件内配置会继续绑定账号并自动刷新'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onResetSubscribe,
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: Icon(Icons.logout, color: errorColor),
-            title: Text('退出登录', style: TextStyle(color: errorColor)),
-            subtitle: const Text('清除本机授权和当前导入的订阅配置'),
-            onTap: onLogout,
-          ),
-        ],
+    return Card.filled(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.card_giftcard_outlined),
+              title: const Text('兑换码兑换'),
+              subtitle: const Text('对接官网兑换码，兑换成功后自动刷新套餐信息'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onRedeemGiftCard,
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.link_off_outlined),
+              title: const Text('重置订阅'),
+              subtitle: const Text('重置旧订阅链接；软件内配置会继续绑定账号并自动刷新'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: onResetSubscribe,
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(Icons.logout, color: errorColor),
+              title: Text('退出登录', style: TextStyle(color: errorColor)),
+              subtitle: const Text('清除本机授权和当前导入的订阅配置'),
+              onTap: onLogout,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -542,13 +595,13 @@ class _MineErrorView extends StatelessWidget {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(24),
       children: [
-        const SizedBox(height: 32),
-        Icon(Icons.account_circle_outlined, size: 56, color: colors.error),
-        const SizedBox(height: 12),
+        const SizedBox(height: 80),
+        Icon(Icons.person_off_outlined, size: 56, color: colors.error),
+        const SizedBox(height: 16),
         Text(
           '我的信息加载失败',
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleMedium,
+          style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: 8),
         Text(
@@ -556,9 +609,9 @@ class _MineErrorView extends StatelessWidget {
           textAlign: TextAlign.center,
           style: Theme.of(
             context,
-          ).textTheme.bodySmall?.copyWith(color: colors.outline),
+          ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
         Center(
           child: FilledButton(onPressed: onRetry, child: const Text('重试')),
         ),

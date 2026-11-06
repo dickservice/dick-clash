@@ -45,7 +45,7 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
       final session = await api.login(email, password);
       final subscribe = await api.fetchSubscribe(session.token);
       final prefs = await preferences.sharedPreferencesCompleter.future;
-      if (prefs == null) throw StateError('本地存储不可用');
+      if (prefs == null) throw Exception('本地存储不可用');
       await prefs.setBool(DickServiceExpiryCacheStore.kBootstrapDone, true);
       await prefs.setString(kDickServiceAuthDataKey, session.token);
       await DickServiceExpiryCacheStore(prefs).saveSubscribe(
@@ -84,35 +84,40 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
-          Text(
-            'Dick Service',
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          const SizedBox(height: 8),
-          const Text('验证账号后自动导入你的专属订阅。'),
+          const _LoginBrandHeader(),
           const SizedBox(height: 24),
           TextField(
             controller: _email,
-            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
             decoration: const InputDecoration(
-              labelText: '账号',
+              labelText: '邮箱',
+              prefixIcon: Icon(Icons.alternate_email),
               border: OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _password,
+            keyboardType: TextInputType.text,
             obscureText: true,
+            autofillHints: const [AutofillHints.password],
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(
               labelText: '密码',
+              prefixIcon: Icon(Icons.lock_outline),
               border: OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 20),
           FilledButton.icon(
             onPressed: _busy ? null : _submit,
-            icon: const Icon(Icons.login),
+            icon: _busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.login),
             label: Text(_busy ? '正在导入...' : '登录并导入订阅'),
           ),
           if (_error != null) ...[
@@ -124,6 +129,40 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
           ],
         ],
       ),
+    );
+  }
+}
+
+class _LoginBrandHeader extends StatelessWidget {
+  const _LoginBrandHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final primary = theme.colorScheme.primary;
+    final onPrimary = theme.colorScheme.onPrimary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 76,
+          height: 76,
+          decoration: BoxDecoration(
+            color: primary,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Icon(Icons.hub_outlined, size: 38, color: onPrimary),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          'Dick Service',
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text('安全连接你的全球网络'),
+      ],
     );
   }
 }

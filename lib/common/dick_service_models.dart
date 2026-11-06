@@ -74,8 +74,8 @@ class DickServiceTicket {
     final status = _intValue(json['status']);
     final replyStatus = _intValue(json['reply_status']);
     final level = _intValue(json['level']);
-    final createdAt = json['created_at']?.toString();
-    final updatedAt = _stringValue(json['updated_at'] ?? createdAt);
+    // AOT 0x920a08 reloads the map; created_at is not the fallback.
+    final updatedAt = _stringValue(json['updated_at']);
     return DickServiceTicket(
       subject: subject,
       status: status,
@@ -87,7 +87,7 @@ class DickServiceTicket {
 
   String get replyStatusText {
     if (replyStatus == 0) return '等待回复';
-    if (replyStatus == 2) return '已回复';
+    if (replyStatus == 1) return '已回复';
     return '回复状态 $replyStatus';
   }
 }
@@ -101,7 +101,7 @@ class DickServiceSubscribe {
   final int u;
   final int d;
   final int? resetDay;
-  final int resetPrice;
+  final int? resetPrice;
   final int planId;
 
   const DickServiceSubscribe({
@@ -112,7 +112,7 @@ class DickServiceSubscribe {
     required this.u,
     required this.d,
     this.resetDay,
-    this.resetPrice = 0,
+    this.resetPrice,
     required this.planId,
   });
 
@@ -132,7 +132,9 @@ class DickServiceSubscribe {
     final nestedResetTraffic = rawPrices is Map
         ? rawPrices['reset_traffic']
         : null;
-    final resetPrice = _intValue(nestedResetTraffic ?? planMap?['reset_price']);
+    final resetPrice = planMap == null
+        ? null
+        : _intValue(nestedResetTraffic ?? planMap['reset_price']);
 
     String planName = '暂无套餐';
     if (planMap != null) {
@@ -204,10 +206,9 @@ class DickServiceSubscribe {
     if (!hasActivePlan) return '未开通/已过期';
     if (expiredAt <= 0) return '长期有效';
     final remaining = expireTime().difference(DateTime.now());
-    // AOT checks the duration sign before truncating to whole days. Without
-    // this guard, an expiry a few hours ago is incorrectly shown as today.
-    if (remaining.isNegative) return '已过期';
+    // AOT truncates the duration to whole days before checking its sign.
     final days = remaining.inDays;
+    if (days < 0) return '已过期';
     if (days == 0) return '今天到期';
     return '剩余 $days 天';
   }
@@ -330,7 +331,7 @@ class DickServiceUserOrder {
         return '已支付';
       case 2:
         return '已取消';
-      case 6:
+      case 3:
         return '已关闭';
       default:
         return '状态 $status';
@@ -413,10 +414,10 @@ class DickServicePlan {
       tags = (json['tags'] as List).map((e) => e.toString()).toList();
     }
     final prices = <String, int>{};
-    for (final period in periodLabels.keys) {
-      final price = _positivePlanPrice(json[period]);
+    for (final period in periodLabels.entries) {
+      final price = _positivePlanPrice(json[period.key]);
       if (price > 0) {
-        prices[period] = price;
+        prices[period.value] = price;
       }
     }
     return DickServicePlan(
@@ -433,9 +434,11 @@ class DickServicePlan {
   List<DickServicePriceOption> get priceOptions => prices.entries
       .map(
         (entry) => DickServicePriceOption(
-          id: periodLabels[entry.key]!,
+          id: entry.key,
           price: entry.value,
-          period: entry.key,
+          period: periodLabels.entries
+              .firstWhere((period) => period.value == entry.key)
+              .key,
         ),
       )
       .toList(growable: false);

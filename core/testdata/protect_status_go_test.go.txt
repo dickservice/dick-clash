@@ -1,0 +1,61 @@
+package main
+
+import (
+    "errors"
+    "net"
+    "time"
+    "syscall"
+    "testing"
+    "unsafe"
+)
+
+func TestProtectStatusRejectsSocketControl(t *testing.T) {
+    callback := new(byte)
+    handler := &TunHandler{listener: &struct{}{}, callback: unsafe.Pointer(callback)}
+    activeTunHandler.Store(handler)
+    defer activeTunHandler.Store(nil)
+    for _, tc := range []struct { name string; status int; wantError bool }{
+        {"true", 1, false}, {"false", 0, true}, {"exception status", 0, true}, {"invalid status", 2, true},
+    } {
+        t.Run(tc.name, func(t *testing.T) {
+            setStatus(tc.status)
+            err := handler.handleProtect(42)
+            if errors.Is(err, errProtectFailed) != tc.wantError { t.Fatalf("handleProtect error = %v", err) }
+            listener, err := net.Listen("tcp4", "127.0.0.1:0")
+            if err != nil { t.Fatal(err) }
+            defer listener.Close()
+            dialer := net.Dialer{Control: func(network, address string, conn syscall.RawConn) error { return socketHook(network, address, conn) }}
+            conn, err := dialer.Dial("tcp4", listener.Addr().String())
+            if tc.wantError {
+                if conn != nil { conn.Close(); t.Fatal("failed protection returned a connection") }
+                if !errors.Is(err, errProtectFailed) { t.Fatalf("dial error = %v", err) }
+                // No connect reached the local listener after Control rejection.
+                listener.(*net.TCPListener).SetDeadline(time.Now().Add(25 * time.Millisecond))
+                accepted, acceptErr := listener.Accept()
+                if accepted != nil { accepted.Close(); t.Fatal("failed protection continued dialing") }
+                if timeout, ok := acceptErr.(net.Error); !ok || !timeout.Timeout() { t.Fatalf("accept error = %v", acceptErr) }
+            } else {
+                if err != nil { t.Fatal(err) }
+                conn.Close()
+            }
+            if protectCalls() != 2 { t.Fatalf("callback calls = %d", protectCalls()) }
+        })
+    }
+    handler.callback = nil
+    if !errors.Is(handler.handleProtect(42), errTunNotReady) { t.Fatal("null callback accepted") }
+    if protect(nil, 42) { t.Fatal("C bridge accepted null callback") }
+    handler.callback = unsafe.Pointer(callback)
+    handler.listener = nil
+    if !errors.Is(handler.handleProtect(42), errTunNotReady) { t.Fatal("missing listener accepted") }
+}
+
+func TestNullCallbackRejectsStartupAndClosesTransferredFD(t *testing.T) {
+    var fds [2]int
+    if err := syscall.Pipe(fds[:]); err != nil { t.Fatal(err) }
+    defer syscall.Close(fds[1])
+    started = false
+    if handleStartTun(nil, fds[0], "system", "", "") { t.Fatal("null callback startup accepted") }
+    if started { t.Fatal("listener startup reached despite null callback") }
+    var stat syscall.Stat_t
+    if err := syscall.Fstat(fds[0], &stat); !errors.Is(err, syscall.EBADF) { t.Fatalf("transferred fd not closed: %v", err) }
+}

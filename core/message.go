@@ -42,6 +42,19 @@ func classOfMessage(message Message) messageClass {
 	}
 }
 
+// sendMessageToListener is the explicit pre-batch hook for an endpoint which
+// captured a listener at ingress. A nil binding retains the default typed path.
+// A retired/nonaccepting binding NEVER falls back to typed or a new listener.
+// Production native/desktop ownership must supply a handle explicitly; existing
+// unbound producers continue to call sendMessage unchanged.
+func sendMessageToListener(listener *EventListener, message Message) EventPublishResult {
+	if listener == nil {
+		sendMessage(message)
+		return EventAccepted // handed to typed policy, which can independently drop
+	}
+	return listener.Publish(message)
+}
+
 func sendMessage(message Message) {
 	switch classOfMessage(message) {
 	case stateMessageClass:

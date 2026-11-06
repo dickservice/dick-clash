@@ -372,6 +372,7 @@ void main() {
         return file.path;
       });
       await prefs.setString('dick_service_last_account_alert', 'stale-alert');
+      await tester.runAsync(() => DickServiceExpiryCacheStore(prefs).clear());
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -380,6 +381,14 @@ void main() {
       );
       await drainUntil(() => http.exchanges.length == 8);
       await tester.pumpAndSettle();
+      final mineCache = await tester.runAsync(
+        () => DickServiceExpiryCacheStore(prefs).load(),
+      );
+      expect(mineCache!.signatureValid, isTrue);
+      expect(mineCache.cachedHasActivePlan, isTrue);
+      expect(mineCache.cachedPlanName, 'Offline E2E plan');
+      expect(mineCache.cachedExpiredAt, _expiry);
+      expect(mineCache.lastSubscribeSyncAt, greaterThan(0));
       await tester.tap(find.byTooltip('退出登录'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('取消'));

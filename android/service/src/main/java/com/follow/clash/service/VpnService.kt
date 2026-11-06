@@ -7,6 +7,7 @@ import android.net.ProxyInfo
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.core.content.getSystemService
 import com.follow.clash.common.AccessControlMode
@@ -27,10 +28,16 @@ class VpnService : SystemVpnService(), ManagedService {
     private val binder = LocalBinder()
     private val tunLock = Any()
     private var tunRunning = false
+    // Establish may block outside the lock. Only the current generation may transfer its fd.
+    private var generation = 0L
+    private var terminal = false
 
     override fun onDestroy() {
         try {
-            cleanup()
+            synchronized(tunLock) {
+                terminal = true
+                cleanupLocked()
+            }
         } finally {
             super.onDestroy()
         }
@@ -107,11 +114,18 @@ class VpnService : SystemVpnService(), ManagedService {
     }
 
     override fun onRevoke() {
-        stop()
-        notifyVpnRevoked()
+        try {
+            synchronized(tunLock) {
+                terminal = true
+                cleanupLocked()
+            }
+        } finally {
+            stopSelf()
+            notifyVpnRevoked()
+        }
     }
 
-    private fun handleStart(options: VpnOptions) {
+    private fun handleStart(options: VpnOptions, startGeneration: Long) {
         val fd = with(Builder()) {
             addAddressAndRoutes(options)
             addDnsServers(options)
@@ -135,24 +149,33 @@ class VpnService : SystemVpnService(), ManagedService {
                     ),
                 )
             }
-            establish()?.detachFd()
+            establish()?.use { it.detachFd() }
                 ?: error("VPN establishment was rejected by the system")
         }
-        synchronized(tunLock) {
-            tunRunning = true
-            try {
-                Core.startTun(
-                    fd = fd,
-                    protect = this::protect,
-                    resolverProcess = this::resolverProcess,
-                    stack = options.stack,
-                    address = options.tunAddress,
-                    dns = options.tunDns,
-                )
-            } catch (error: Exception) {
-                stopTunLocked()
-                throw error
+        var ownedFd: Int? = fd
+        try {
+            synchronized(tunLock) {
+                check(!terminal && generation == startGeneration) { "VPN start was cancelled" }
+                tunRunning = true
+                // Native owns the detached descriptor from entry, including startup failure.
+                ownedFd = null
+                try {
+                    Core.startTun(
+                        fd = fd,
+                        protect = this::protect,
+                        resolverProcess = this::resolverProcess,
+                        stack = options.stack,
+                        address = options.tunAddress,
+                        dns = options.tunDns,
+                    )
+                } catch (error: Exception) {
+                    stopTunLocked()
+                    throw error
+                }
             }
+        } finally {
+            // A cancelled establish never entered native code and still owns this descriptor.
+            ownedFd?.let { ParcelFileDescriptor.adoptFd(it).close() }
         }
     }
 
@@ -234,33 +257,50 @@ class VpnService : SystemVpnService(), ManagedService {
     }
 
     override fun start() {
+        val startGeneration = synchronized(tunLock) {
+            check(!terminal) { "VPN service was revoked or destroyed" }
+            ++generation
+        }
         try {
-            modules.start()
-            handleStart(requireNotNull(ServiceConfig.vpnOptions) { "VPN options are missing" })
+            synchronized(tunLock) {
+                check(!terminal && generation == startGeneration) { "VPN start was cancelled" }
+                modules.start()
+            }
+            handleStart(requireNotNull(ServiceConfig.vpnOptions) { "VPN options are missing" }, startGeneration)
         } catch (error: Exception) {
-            stop()
+            synchronized(tunLock) {
+                // An obsolete start must not tear down a newer start's modules or TUN.
+                if (generation == startGeneration) {
+                    try {
+                        cleanupLocked()
+                    } finally {
+                        stopSelf()
+                    }
+                }
+            }
             throw error
         }
     }
 
     override fun stop() {
-        try {
-            cleanup()
-        } finally {
-            stopSelf()
+        synchronized(tunLock) {
+            try {
+                cleanupLocked()
+            } finally {
+                stopSelf()
+            }
         }
     }
 
-    private fun cleanup() {
+    // Ordinary stop invalidates in-flight work, but permits an explicit start on this instance.
+    // Revoke/destroy additionally set terminal: fresh permission needs a fresh service instance.
+    private fun cleanupLocked() {
+        ++generation
         try {
             modules.stop()
         } finally {
-            stopTun()
+            stopTunLocked()
         }
-    }
-
-    private fun stopTun() = synchronized(tunLock) {
-        stopTunLocked()
     }
 
     private fun stopTunLocked() {

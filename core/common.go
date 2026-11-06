@@ -376,11 +376,7 @@ func reconcileGeoUpdater() {
 }
 
 func loadConfig(path string) (*config.Config, error) {
-	buf, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return executor.ParseWithBytes(buf)
+	return executor.ParseWithPath(path)
 }
 
 func applyConfig(params *SetupParams) error {

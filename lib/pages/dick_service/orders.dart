@@ -49,7 +49,9 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
   Future<List<DickServiceUserOrder>> _loadRows() async {
     final prefs = await preferences.sharedPreferencesCompleter.future;
     final token = widget.token ?? prefs?.getString(kDickServiceAuthDataKey);
-    if (token == null || token.isEmpty) throw StateError('请先在商城登录/下单一次，再查看订单');
+    if (token == null || token.isEmpty) {
+      throw Exception('请先在商城登录/下单一次，再查看订单');
+    }
     return _api.fetchOrders(token);
   }
 
@@ -81,17 +83,19 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
             return DickServiceStateView(
               icon: Icons.receipt_long_outlined,
               title: '订单加载失败',
+              iconSize: 56,
+              useLargeTitle: true,
               detail: '${snapshot.error}',
               onRetry: _refresh,
               retryLabel: '重试',
             );
           }
           if (snapshot.data!.isEmpty) {
-            return DickServiceStateView(
+            return DickServiceEmptyView(
               icon: Icons.receipt_long_outlined,
               title: '暂无订单',
-              onRetry: _refresh,
-              retryLabel: '刷新',
+              onAction: _refresh,
+              actionLabel: '刷新',
             );
           }
           final orders = snapshot.data!;
@@ -118,7 +122,9 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
   Future<String> _token() async {
     final prefs = await preferences.sharedPreferencesCompleter.future;
     final token = widget.token ?? prefs?.getString(kDickServiceAuthDataKey);
-    if (token == null || token.isEmpty) throw StateError('登录已过期，请回到商城重新登录');
+    if (token == null || token.isEmpty) {
+      throw Exception('登录已过期，请回到商城重新登录');
+    }
     return token;
   }
 
@@ -173,7 +179,12 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
     setState(() => _cancelling = true);
     try {
       await _api.cancelOrder(await _token(), order.tradeNo);
-      if (mounted) await _reload();
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('订单已取消')));
+        await _reload();
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -199,41 +210,84 @@ class _OrderCard extends StatelessWidget {
   final bool cancelling;
   final VoidCallback? onPay;
   final VoidCallback? onCancel;
-  String get _title {
-    if (order.planName.isNotEmpty) return order.planName;
-    return '未命名套餐';
-  }
-
   @override
   Widget build(BuildContext context) => DickServicePanel(
-    margin: EdgeInsets.zero,
+    margin: null,
+    clipBehavior: Clip.antiAlias,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Expanded(
-              child: Text(
-                _title,
-                style: Theme.of(context).textTheme.titleMedium,
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(
+                Icons.receipt_long_outlined,
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
               ),
             ),
-            Chip(label: Text(order.statusText)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                order.planName,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+              ),
+            ),
+            Chip(
+              label: Text(order.statusText),
+              clipBehavior: Clip.none,
+              visualDensity: VisualDensity.compact,
+            ),
           ],
         ),
         const SizedBox(height: 8),
-        Text('订单号：${order.tradeNo}'),
-        if (order.period case final period? when period.isNotEmpty)
-          Text(period),
+        Text(
+          '订单号：${order.tradeNo}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            _MetaText(
+              icon: Icons.payments_outlined,
+              text: order.formattedAmount,
+            ),
+            if (order.period case final period? when period.isNotEmpty)
+              _MetaText(icon: Icons.calendar_month_outlined, text: period),
+            if (order.createdAt.isNotEmpty)
+              _MetaText(icon: Icons.schedule, text: order.createdAt),
+          ],
+        ),
         const SizedBox(height: 8),
         Row(
           children: [
-            Expanded(
-              child: Text(
-                order.formattedAmount,
-                style: Theme.of(context).textTheme.titleMedium,
+            if (order.status == 0)
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onCancel,
+                  icon: cancelling
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.close),
+                  label: Text(cancelling ? '取消中...' : '取消支付'),
+                ),
               ),
-            ),
+            if (order.status == 0) const SizedBox(width: 12),
             if (order.status == 0)
               Expanded(
                 child: FilledButton.icon(
@@ -248,23 +302,34 @@ class _OrderCard extends StatelessWidget {
                   label: Text(paying ? '正在打开...' : '继续支付'),
                 ),
               ),
-            if (order.status == 1)
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: onCancel,
-                  icon: cancelling
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.close),
-                  label: Text(cancelling ? '取消中...' : '取消支付'),
-                ),
-              ),
           ],
         ),
       ],
     ),
+  );
+}
+
+class _MetaText extends StatelessWidget {
+  const _MetaText({required this.icon, required this.text});
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon),
+      const SizedBox(width: 4),
+      Flexible(
+        child: Text(
+          text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    ],
   );
 }

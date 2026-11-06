@@ -278,6 +278,14 @@ void main() {
       expect(result, 'ok');
     });
 
+    test('updateGeoData delegates optional target name', () async {
+      when(
+        () => mock.updateGeoData('GEOIP', name: 'custom.dat'),
+      ).thenAnswer((_) async => '');
+      expect(await controller.updateGeoData('GEOIP', name: 'custom.dat'), '');
+      verify(() => mock.updateGeoData('GEOIP', name: 'custom.dat')).called(1);
+    });
+
     test('requestGc delegates to forceGc', () async {
       when(() => mock.forceGc()).thenAnswer((_) async => true);
       await controller.requestGc();

@@ -96,7 +96,9 @@ func (th *TunHandler) handleProtect(fd int) error {
 		return errTunNotReady
 	}
 
-	protect(th.callback, fd)
+	if !protect(th.callback, fd) {
+		return errProtectFailed
+	}
 	return nil
 }
 
@@ -173,10 +175,11 @@ func (th *TunHandler) removeHook() {
 }
 
 var (
-	tunLock        sync.Mutex
-	errBlocked     = errors.New("blocked: the process is out of file descriptors")
-	errTunNotReady = errors.New("blocked: the tun listener is not ready")
-	tunHandler     *TunHandler
+	tunLock          sync.Mutex
+	errBlocked       = errors.New("blocked: the process is out of file descriptors")
+	errTunNotReady   = errors.New("blocked: the tun listener is not ready")
+	errProtectFailed = errors.New("blocked: VPN socket protection failed")
+	tunHandler       *TunHandler
 )
 
 func handleStopTun() {
@@ -197,11 +200,15 @@ func handleStartTun(callback unsafe.Pointer, fd int, stack, address, dns string)
 	tunLock.Lock()
 	defer tunLock.Unlock()
 	stopTunLocked()
-	if fd == 0 {
+	if callback == nil || fd == 0 {
+		// JNI retention failure must not publish a listener with no protector.
+		if fd != 0 {
+			_ = syscall.Close(fd)
+		}
 		if callback != nil {
 			releaseObject(callback)
 		}
-		logError("startTun was handed no tun descriptor")
+		logError("startTun was handed no callback or tun descriptor")
 		return false
 	}
 	tunHandler = &TunHandler{
@@ -236,15 +243,11 @@ func handleUpdateDns(value string) {
 	})
 }
 
-func (response MethodResponse) send() {
-	data, err := response.JSON()
-	if err != nil {
-		logError("MethodResponse marshal error: id=%s err=%v", response.ID, err)
-		releaseObject(response.callback)
-		return
+func newPlatformCompletion(callback unsafe.Pointer) *responseCompletion {
+	return &responseCompletion{
+		sink:    func(data []byte) error { invokeResult(callback, string(data)); return nil },
+		release: func() { releaseObject(callback) },
 	}
-	invokeResult(response.callback, string(data))
-	releaseObject(response.callback)
 }
 
 func init() {
@@ -254,6 +257,10 @@ func init() {
 	}))
 }
 
+// invokeAction is the existing JNI symbol used by Kotlin invokeMethod for
+// typed JSON. It must NOT be repurposed as a legacy alias: no JNI mode selector
+// or separately authorized legacy binding currently exists.
+//
 //export invokeAction
 func invokeAction(callback unsafe.Pointer, paramsChar *C.char) {
 	params := takeCString(paramsChar)

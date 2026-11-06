@@ -36,7 +36,9 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
     try {
       final prefs = await preferences.sharedPreferencesCompleter.future;
       final token = prefs?.getString(kDickServiceAuthDataKey);
-      if (token == null || token.isEmpty) throw StateError('登录已失效，请重新登录');
+      if (token == null || token.isEmpty) {
+        throw Exception('登录已失效，请重新登录');
+      }
       final result = await _api.redeemGiftCard(token, code);
       if (mounted) {
         context.showSnackBar(result.summary);
@@ -54,7 +56,6 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      top: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
@@ -73,7 +74,12 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            const Text('输入官网兑换码，兑换成功后会刷新当前套餐与流量信息。'),
+            Text(
+              '输入官网兑换码，兑换成功后会刷新当前套餐与流量信息。',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
             const SizedBox(height: 16),
             TextField(
               controller: _code,
@@ -82,7 +88,7 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
               onSubmitted: (_) => _redeem(),
               decoration: const InputDecoration(
                 labelText: '兑换码',
-                prefixIcon: Icon(Icons.card_giftcard),
+                prefixIcon: Icon(Icons.card_giftcard_outlined),
               ),
             ),
             if (_result != null) ...[
@@ -101,7 +107,7 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(Icons.card_giftcard),
+                  : const Icon(Icons.done),
               label: Text(_busy ? '正在兑换...' : '立即兑换'),
             ),
           ],

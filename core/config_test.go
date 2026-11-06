@@ -440,9 +440,8 @@ func TestHandleUpdateGeoDataRunsOneUpdatePerResource(t *testing.T) {
 		},
 	})
 
-	if message := handleUpdateGeoData(resource); message != "" {
-		t.Fatalf("handleUpdateGeoData = %q, want no error", message)
-	}
+	completed := make(chan string, 1)
+	go func() { completed <- handleUpdateGeoData(resource) }()
 	select {
 	case <-started:
 	case <-time.After(time.Second):
@@ -458,6 +457,9 @@ func TestHandleUpdateGeoDataRunsOneUpdatePerResource(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	close(release)
+	if message := <-completed; message != "" {
+		t.Fatalf("completion = %q", message)
+	}
 
 	if got := calls.Load(); got != 1 {
 		t.Errorf("the updater ran %d times, want 1", got)
@@ -522,9 +524,8 @@ func TestGeoUpdateHookDoesNotReleaseAManualClaim(t *testing.T) {
 		},
 	})
 
-	if message := handleUpdateGeoData(resource); message != "" {
-		t.Fatalf("handleUpdateGeoData = %q, want no error", message)
-	}
+	completed := make(chan string, 1)
+	go func() { completed <- handleUpdateGeoData(resource) }()
 	select {
 	case <-started:
 	case <-time.After(time.Second):
@@ -543,6 +544,9 @@ func TestGeoUpdateHookDoesNotReleaseAManualClaim(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 	close(release)
+	if message := <-completed; message != "" {
+		t.Fatalf("completion = %q", message)
+	}
 
 	deadline := time.Now().Add(time.Second)
 	for !claimGeoUpdate(resource) {
@@ -558,9 +562,7 @@ func TestGeoUpdateHookDoesNotReleaseAManualClaim(t *testing.T) {
 	settleMessageBatcher()
 }
 
-// An empty config.yaml is how the app expresses "no profile selected". mihomo's
-// own reader rejects it.
-func TestLoadConfigTreatsAnEmptyProfileAsTheDefaults(t *testing.T) {
+func TestLoadConfigReportsAnEmptyFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
@@ -568,11 +570,12 @@ func TestLoadConfigTreatsAnEmptyProfileAsTheDefaults(t *testing.T) {
 
 	cfg, err := loadConfig(path)
 
-	if err != nil {
-		t.Fatalf("loadConfig = %v, want no error for an empty profile", err)
+	want := "configuration file " + path + " is empty"
+	if err == nil || err.Error() != want {
+		t.Fatalf("loadConfig = %v, want %q", err, want)
 	}
-	if cfg == nil {
-		t.Fatal("loadConfig returned no config for an empty profile")
+	if cfg != nil {
+		t.Fatal("loadConfig returned a config for an empty file")
 	}
 }
 

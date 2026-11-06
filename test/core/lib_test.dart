@@ -438,6 +438,47 @@ void main() {
     });
   });
 
+  group('startup logging', () {
+    testWidgets(
+      'pre-connection stopLog waits locally then expires without JNI',
+      (tester) async {
+        var completed = false;
+        final pending = lib.stopLog().then((_) => completed = true);
+        await tester.pump();
+        expect(completed, isFalse);
+        expect(service.calls, isEmpty);
+        await tester.pump(const Duration(seconds: 11));
+        await pending;
+        expect(completed, isTrue);
+        expect(service.calls, isEmpty);
+      },
+    );
+
+    test(
+      'queued stopLog dispatches typed call only after initialization',
+      () async {
+        service.pendingInit = Completer<String>();
+        service.onInvokeMethod = (call) =>
+            CoreMethodResponse(id: call.id, result: true);
+        var completed = false;
+        final pending = lib.stopLog().then((_) => completed = true);
+        final starting = lib.start();
+        await Future<void>.delayed(Duration.zero);
+        expect(completed, isFalse);
+        expect(service.calls, ['init']);
+        service.pendingInit!.complete('');
+        await starting;
+        await pending;
+        expect(service.invokedCalls.single.toJson(), {
+          'id': '1',
+          'method': 'stopLog',
+          'arguments': null,
+        });
+        expect(completed, isTrue);
+      },
+    );
+  });
+
   group('invokeMethod', () {
     test('assigns an increasing call id per request', () async {
       await lib.start();

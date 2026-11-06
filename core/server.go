@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unsafe"
 )
 
 type ipcConn interface {
@@ -42,13 +43,16 @@ func logDeliveryError(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "[ERROR] "+format+"\n", args...)
 }
 
-func (response MethodResponse) send() {
-	data, err := response.JSON()
-	if err != nil {
-		logError("MethodResponse marshal error: id=%s err=%v", response.ID, err)
-		return
-	}
-	send(data)
+func newPlatformCompletion(_ unsafe.Pointer) *responseCompletion {
+	return &responseCompletion{sink: func(data []byte) error { send(data); return nil }}
+}
+
+func newIPCResponse(id string, captured ipcConn) MethodResponse {
+	completion := &responseCompletion{sink: func(data []byte) error {
+		sendCaptured(data, captured, true)
+		return nil
+	}}
+	return MethodResponse{ID: id, completion: completion, sent: &completion.done}
 }
 
 func deliverEvent(data []byte) {
@@ -140,12 +144,19 @@ func readFrame(r io.Reader) ([]byte, error) {
 }
 
 func send(data []byte) {
+	sendCaptured(data, nil, false)
+}
+
+func sendCaptured(data []byte, captured ipcConn, generationBound bool) {
 	writeMu.Lock()
 	defer writeMu.Unlock()
 
 	connMu.Lock()
 	c := conn
 	connMu.Unlock()
+	if generationBound && c != captured {
+		return // late result belongs to a retired connection, never its successor
+	}
 
 	if c == nil {
 		logDeliveryError("send conn nil")
@@ -212,6 +223,6 @@ func serve(dialed ipcConn) {
 			continue
 		}
 
-		go handleMethodCall(call, newMethodResponse(call.ID, nil))
+		go handleMethodCall(call, newIPCResponse(call.ID, dialed))
 	}
 }

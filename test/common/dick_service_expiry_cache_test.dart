@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:fl_clash/common/dick_service_expiry_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -116,6 +118,77 @@ void main() {
     expect(cache.expiredLock, isTrue);
     expect(cache.isExpired, isTrue);
     expect(prefs.getBool(DickServiceExpiryCacheStore.kExpiredLock), isTrue);
+  });
+
+  test(
+    'empty cache is locally signed without persisting an expiry lock',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final store = DickServiceExpiryCacheStore(prefs);
+      final cache = await store.load();
+      expect(cache.signatureValid, isTrue);
+      expect(cache.expiredLock, isFalse);
+      expect(cache.isExpired, isTrue);
+      expect(prefs.getBool(DickServiceExpiryCacheStore.kExpiredLock), isNull);
+      expect(
+        prefs.getInt(DickServiceExpiryCacheStore.kLastLocalCheckAt),
+        greaterThan(0),
+      );
+      expect(
+        prefs.getString(DickServiceExpiryCacheStore.kSubscribeCacheSignature),
+        isNotEmpty,
+      );
+      expect((await store.load()).signatureValid, isTrue);
+    },
+  );
+
+  test('valid load advances and resigns the local clock watermark', () async {
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final sync = now - const Duration(hours: 2).inMilliseconds;
+    final local = now - const Duration(hours: 1).inMilliseconds;
+    final digest = sha256
+        .convert(
+          utf8.encode(
+            jsonEncode({
+              'v': DickServiceExpiryCacheStore.kCacheVersion,
+              'expired_at': -1,
+              'has_active_plan': true,
+              'plan_name': 'fixture',
+              'last_sync_at': sync,
+              'last_local_check_at': local,
+              'client': DickServiceExpiryCacheStore.kCacheVersion,
+            }),
+          ),
+        )
+        .toString();
+    await prefs.setInt(DickServiceExpiryCacheStore.kCachedExpiredAt, -1);
+    await prefs.setBool(DickServiceExpiryCacheStore.kCachedHasActivePlan, true);
+    await prefs.setString(
+      DickServiceExpiryCacheStore.kCachedPlanName,
+      'fixture',
+    );
+    await prefs.setInt(DickServiceExpiryCacheStore.kLastSubscribeSyncAt, sync);
+    await prefs.setInt(DickServiceExpiryCacheStore.kLastLocalCheckAt, local);
+    await prefs.setString(
+      DickServiceExpiryCacheStore.kSubscribeCacheSignature,
+      digest,
+    );
+    final store = DickServiceExpiryCacheStore(prefs);
+    expect((await store.load()).signatureValid, isTrue);
+    expect(
+      prefs.getInt(DickServiceExpiryCacheStore.kLastLocalCheckAt),
+      greaterThanOrEqualTo(now),
+    );
+    expect(
+      prefs.getString(DickServiceExpiryCacheStore.kSubscribeCacheSignature),
+      isNot(digest),
+    );
+    expect(
+      prefs.getInt(DickServiceExpiryCacheStore.kLastSubscribeSyncAt),
+      sync,
+    );
+    expect((await store.load()).signatureValid, isTrue);
   });
 
   test('clear removes signed state and resets the persisted lock', () async {

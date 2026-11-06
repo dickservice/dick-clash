@@ -40,18 +40,22 @@ type MethodError struct {
 }
 
 type MethodResponse struct {
-	ID       string       `json:"id,omitempty"`
-	Result   any          `json:"result"`
-	Error    *MethodError `json:"error,omitempty"`
-	callback unsafe.Pointer
-	sent     *atomic.Bool
+	ID         string       `json:"id,omitempty"`
+	Result     any          `json:"result"`
+	Error      *MethodError `json:"error,omitempty"`
+	callback   unsafe.Pointer
+	completion *responseCompletion
+	sent       *atomic.Bool // compatibility view of completion.done, never a second gate
+	encode     func(any, *MethodError) []byte
 }
 
 func newMethodResponse(id string, callback unsafe.Pointer) MethodResponse {
+	completion := newPlatformCompletion(callback)
 	return MethodResponse{
-		ID:       id,
-		callback: callback,
-		sent:     &atomic.Bool{},
+		ID:         id,
+		callback:   callback,
+		completion: completion,
+		sent:       &completion.done,
 	}
 }
 
@@ -59,33 +63,28 @@ func (response MethodResponse) JSON() ([]byte, error) {
 	return json.Marshal(response)
 }
 
-func (response MethodResponse) claim() bool {
-	if response.sent == nil {
-		return true
+func (response MethodResponse) complete(result any, methodError *MethodError) {
+	completion := response.completion
+	if completion == nil {
+		// Preserve support for standalone response values. Dispatch always uses
+		// a constructor so response copies share a single completion gate.
+		completion = newPlatformCompletion(response.callback)
 	}
-	return response.sent.CompareAndSwap(false, true)
+	completion.finish(func() []byte {
+		if response.encode != nil {
+			return response.encode(result, methodError)
+		}
+		response.Result, response.Error = result, methodError
+		return marshalTypedResponse(response)
+	})
 }
 
 func (response MethodResponse) success(result any) {
-	if !response.claim() {
-		return
-	}
-	response.Result = result
-	response.Error = nil
-	response.send()
+	response.complete(result, nil)
 }
 
 func (response MethodResponse) failure(code, message string, details any) {
-	if !response.claim() {
-		return
-	}
-	response.Result = nil
-	response.Error = &MethodError{
-		Code:    code,
-		Message: message,
-		Details: details,
-	}
-	response.send()
+	response.complete(nil, &MethodError{Code: code, Message: message, Details: details})
 }
 
 func (response MethodResponse) notImplemented(method CoreMethod) {
@@ -245,9 +244,7 @@ var methodHandlers = map[CoreMethod]methodHandler{
 			response.success("")
 		})
 	}),
-	updateGeoDataMethod: withArguments(func(geoType *string, response MethodResponse) {
-		response.success(handleUpdateGeoData(*geoType))
-	}),
+	updateGeoDataMethod: handleGeoMethod,
 	startLogMethod: withoutArguments(func(response MethodResponse) {
 		handleStartLog()
 		response.success(true)

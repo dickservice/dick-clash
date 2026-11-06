@@ -69,4 +69,15 @@ void main() {
       throwsA(isA<MessageException>()),
     );
   });
+
+  test('rejects null from an undefined or null JS result', () async {
+    answerWith('null');
+    final input = <String, dynamic>{'mode': 'rule'};
+    await expectLater(
+      handleEvaluate('main', input),
+      throwsA(isA<MessageException>()),
+    );
+    expect(input['mode'], 'rule');
+    expect(calls, hasLength(1));
+  });
 }

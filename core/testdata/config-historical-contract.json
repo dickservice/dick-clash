@@ -1,0 +1,344 @@
+{
+  "defaults": {
+    "allow-lan": false,
+    "authentication": [],
+    "bind-address": "*",
+    "clash-for-android": {
+      "append-system-dns": false,
+      "ui-subtitle-pattern": ""
+    },
+    "disable-keep-alive": false,
+    "dns": {
+      "cache-algorithm": "",
+      "cache-max-size": 0,
+      "default-nameserver": [
+        "114.114.114.114",
+        "223.5.5.5",
+        "8.8.8.8",
+        "1.0.0.1"
+      ],
+      "direct-nameserver": null,
+      "direct-nameserver-follow-policy": false,
+      "enable": false,
+      "enhanced-mode": "redir-host",
+      "fake-ip-filter": [
+        "dns.msftnsci.com",
+        "www.msftnsci.com",
+        "www.msftconnecttest.com"
+      ],
+      "fake-ip-filter-mode": "blacklist",
+      "fake-ip-range": "198.18.0.1/16",
+      "fake-ip-range6": "",
+      "fake-ip-ttl": 1,
+      "fallback": null,
+      "fallback-filter": {
+        "domain": null,
+        "geoip": true,
+        "geoip-code": "CN",
+        "geosite": [],
+        "ipcidr": []
+      },
+      "ipv6": false,
+      "ipv6-timeout": 100,
+      "listen": "",
+      "nameserver": [
+        "https://doh.pub/dns-query",
+        "tls://223.5.5.5:853"
+      ],
+      "nameserver-policy": null,
+      "prefer-h3": false,
+      "proxy-server-nameserver": null,
+      "proxy-server-nameserver-policy": null,
+      "respect-rules": false,
+      "use-hosts": true,
+      "use-system-hosts": true
+    },
+    "etag-support": true,
+    "experimental": {
+      "Fingerprints": null,
+      "IP4PEnable": false,
+      "QUICGoDisableECN": true,
+      "QUICGoDisableGSO": false
+    },
+    "external-controller": "",
+    "external-controller-cors": {
+      "allow-origins": [
+        "*"
+      ],
+      "allow-private-network": true
+    },
+    "external-controller-pipe": "",
+    "external-controller-tls": "",
+    "external-controller-unix": "",
+    "external-doh-server": "",
+    "external-ui": "",
+    "external-ui-name": "",
+    "external-ui-url": "https://github.com/MetaCubeX/metacubexd/archive/refs/heads/gh-pages.zip",
+    "find-process-mode": "strict",
+    "geo-auto-update": false,
+    "geo-update-interval": 24,
+    "geodata-loader": "memconservative",
+    "geodata-mode": false,
+    "geosite-matcher": "",
+    "geox-url": {
+      "asn": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/GeoLite2-ASN.mmdb",
+      "geoip": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.dat",
+      "geosite": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geosite.dat",
+      "mmdb": "https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/geoip.metadb"
+    },
+    "global-client-fingerprint": "",
+    "global-ua": "clash.meta/1.10.0",
+    "hosts": {},
+    "inbound-mptcp": false,
+    "inbound-tfo": false,
+    "interface-name": "",
+    "iptables": {
+      "bypass": [],
+      "dns-redirect": true,
+      "enable": false,
+      "inbound-interface": "lo"
+    },
+    "ipv6": true,
+    "keep-alive-idle": 0,
+    "keep-alive-interval": 0,
+    "lan-allowed-ips": [
+      "0.0.0.0/0",
+      "::/0"
+    ],
+    "lan-disallowed-ips": null,
+    "listeners": null,
+    "log-level": "info",
+    "mixed-port": 0,
+    "mode": "rule",
+    "ntp": {
+      "dialer-proxy": "",
+      "enable": false,
+      "interval": 30,
+      "port": 123,
+      "server": "time.apple.com",
+      "write-to-system": false
+    },
+    "port": 0,
+    "profile": {
+      "store-fake-ip": false,
+      "store-selected": true
+    },
+    "proxies": [],
+    "proxy-groups": [],
+    "proxy-providers": null,
+    "redir-port": 0,
+    "routing-mark": 0,
+    "rule": [],
+    "rule-providers": null,
+    "secret": "",
+    "skip-auth-prefixes": null,
+    "sniffer": {
+      "enable": false,
+      "force-dns-mapping": true,
+      "force-domain": [],
+      "override-destination": true,
+      "parse-pure-ip": true,
+      "port-whitelist": [],
+      "skip-domain": [],
+      "skip-dst-address": null,
+      "skip-src-address": null,
+      "sniff": {},
+      "sniffing": null
+    },
+    "socks-port": 0,
+    "ss-config": "",
+    "sub-rules": null,
+    "tcp-concurrent": false,
+    "tls": {
+      "certificate": "",
+      "client-auth-cert": "",
+      "client-auth-type": "",
+      "custom-certifactes": null,
+      "ech-key": "",
+      "private-key": ""
+    },
+    "tproxy-port": 0,
+    "tuic-server": {
+      "alpn": [
+        "h3"
+      ],
+      "authentication-timeout": 1000,
+      "certificate": "",
+      "enable": false,
+      "listen": "",
+      "max-idle-time": 15000,
+      "max-udp-relay-packet-size": 1500,
+      "private-key": "",
+      "token": null
+    },
+    "tun": {
+      "AutoDetectInterface": true,
+      "auto-route": true,
+      "device": "",
+      "dns-hijack": [
+        "0.0.0.0:53"
+      ],
+      "enable": false,
+      "file-descriptor": 0,
+      "inet6-address": [
+        "fdfe:dcba:9876::1/126"
+      ],
+      "recvmsgx": true,
+      "stack": "gVisor"
+    },
+    "tunnels": null,
+    "unified-delay": false,
+    "vmess-config": ""
+  },
+  "metadata": {
+    "destinationGeoIP": null,
+    "destinationIP": "",
+    "destinationIPASN": "",
+    "destinationPort": "0",
+    "dnsMode": "normal",
+    "dscp": 0,
+    "host": "",
+    "inboundIP": "",
+    "inboundName": "",
+    "inboundPort": "0",
+    "inboundUser": "",
+    "network": "tcp",
+    "process": "",
+    "processPath": "",
+    "remoteDestination": "",
+    "sniffHost": "",
+    "sourceGeoIP": null,
+    "sourceIP": "",
+    "sourceIPASN": "",
+    "sourcePort": "0",
+    "specialProxy": "",
+    "specialRules": "",
+    "type": "HTTP",
+    "uid": 0
+  },
+  "provenance": {
+    "forkDependency": "70f0570405c3c2c47bb113b88db95006d239b346",
+    "forkSHA256": "b97f8f84008dae196f084c2fdb131dc8851713c127af28f03cd4107e5d7cc400",
+    "historicalDependency": "7bdcd60da9db10b681d7507af96d4fad797f3774",
+    "historicalMain": "45015f856b44cb52cca755c04c885d73c45ae6b9",
+    "historicalSHA256": "27e2947cae1d12c75bade9c6ad5da6114648c69ac7078e2844cf32c83847c57c"
+  },
+  "rawCases": {
+    "empty": {
+      "input": "{}",
+      "patch": {}
+    },
+    "invalid-prefix": {
+      "error": "netip.ParsePrefix(\"not-a-prefix\"): no '/'",
+      "input": "tun:\n  route-address: [not-a-prefix]\n"
+    },
+    "invalid-stack": {
+      "error": "invalid tun stack",
+      "input": "tun:\n  stack: invalid\n"
+    },
+    "json-tag-input": {
+      "input": "{\"tun\":{\"AutoDetectInterface\":false},\"experimental\":{\"QUICGoDisableECN\":false}}",
+      "patch": {}
+    },
+    "null": {
+      "input": "tun:\n  dns-hijack: null\n  route-address: null\nsniffer:\n  sniff: null\n",
+      "patch": {
+        "/sniffer/sniff": null,
+        "/tun/dns-hijack": null
+      }
+    },
+    "partial": {
+      "input": "tun:\n  stack: system\n",
+      "patch": {
+        "/tun/stack": "System"
+      }
+    },
+    "routes": {
+      "input": "tun:\n  enable: true\n  stack: mixed\n  auto-detect-interface: false\n  route-address: [10.0.0.0/8, '2001:db8::/32']\n  route-exclude-address: [192.168.0.0/16]\n  include-uid: [10001]\n  include-package: [example.app]\n  icmp-timeout: 17\n",
+      "patch": {
+        "/tun/AutoDetectInterface": false,
+        "/tun/enable": true,
+        "/tun/include-package": [
+          "example.app"
+        ],
+        "/tun/include-uid": [
+          10001
+        ],
+        "/tun/route-address": [
+          "10.0.0.0/8",
+          "2001:db8::/32"
+        ],
+        "/tun/route-exclude-address": [
+          "192.168.0.0/16"
+        ],
+        "/tun/stack": "Mixed"
+      }
+    },
+    "sniffer": {
+      "input": "sniffer:\n  enable: true\n  sniff:\n    HTTP:\n      ports: [80, 8080-8082]\n      override-destination: false\n    TLS:\n      ports: [443]\n  skip-src-address: [10.0.0.0/8]\n",
+      "patch": {
+        "/sniffer/enable": true,
+        "/sniffer/skip-src-address": [
+          "10.0.0.0/8"
+        ],
+        "/sniffer/sniff/HTTP": {
+          "override-destination": false,
+          "ports": [
+            "80",
+            "8080-8082"
+          ]
+        },
+        "/sniffer/sniff/TLS": {
+          "override-destination": null,
+          "ports": [
+            "443"
+          ]
+        }
+      }
+    }
+  },
+  "stackEnums": {
+    "SYSTEM": {
+      "error": "<nil>",
+      "value": "System"
+    },
+    "gvisor": {
+      "error": "<nil>",
+      "value": "gVisor"
+    },
+    "invalid": {
+      "error": "invalid tun stack",
+      "value": "gVisor"
+    },
+    "mixed": {
+      "error": "<nil>",
+      "value": "Mixed"
+    }
+  },
+  "subscriptions": {
+    "": {
+      "Download": 0,
+      "Expire": 0,
+      "Total": 0,
+      "Upload": 0
+    },
+    "Upload=123; Download=456.9; Total=1000; Expire=1700000000": {
+      "Download": 456,
+      "Expire": 1700000000,
+      "Total": 1000,
+      "Upload": 123
+    },
+    "upload=-1;download=bad;total=1e3;expire=2.9": {
+      "Download": 0,
+      "Expire": 2,
+      "Total": 1000,
+      "Upload": -1
+    },
+    "upload=1;upload=2": {
+      "Download": 0,
+      "Expire": 0,
+      "Total": 0,
+      "Upload": 2
+    }
+  }
+}

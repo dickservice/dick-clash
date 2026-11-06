@@ -13,6 +13,142 @@ callback/polling, offline grace, exact core behavior, Firebase telemetry
 behavior, or the complete native/device behavior. Those items remain explicitly
 unimplemented or marked unknown rather than guessed.
 
+## Android/source continuation — 2026-10-22
+
+The actual target, original FlClash comparator and existing candidate APKs
+were rechecked separately. The arm64 candidate still has SHA-256
+`76658e8d7e9bf3c9ead5a7f37a7695e04eccea3abc03ecc2510036b8c1ea363d`,
+matching the October 15 graph-transport generation in the outer
+`reports/js-graph-transport-20261015.md`; it is not a new build of all later
+source edits. The dated candidate sections below are historical.
+
+This continuation restored only FilesProvider's APK-confirmed root summary
+`Data`, preserving canonical path containment and the current service state
+machine. Eleven new provider host cases and seven existing VPN lifecycle
+cases passed in a forced offline run; the Android service module compiled,
+23 service unit cases ran successfully, and arm64/x86_64 JNI plus protection
+fixtures passed. Existing APK hashes are unchanged and do not include this
+patch. No device/APK execution, network, rebuild, commit or push was performed.
+
+The manifest inventory confirms matching package, Dick scheme, public
+START/STOP/TOGGLE actions and provider authority. Old remote AIDL/lifecycle
+broadcasts versus current local binders/explicit VPN actions remain architecture
+differences, not fixes to transplant. Compiled Firebase resources and signing
+certificates differ; neither telemetry policy nor original-key update
+compatibility is established. Detailed current evidence and remaining closure
+work: `fork/reports/android-apk-contract-audit-20261022.md` from the comparison
+root (this repository's `reports/android-apk-contract-audit-20261022.md`).
+
+## Historical rebuilt candidate — 2026-10-12 (pre-API follow-up)
+
+Includes live-history payment back, expiry presentation latch, empty-cache
+signature/lock condition and advancing signed local clock watermark.
+2076-file frozen manifest: zero drift; offline two-ABI Gradle build,
+ZIP/signature and native strip equality checks passed. Fresh isolated
+x86_64 cold launch survived 60 seconds at unaccepted Disclaimer, no fatal
+markers or leftover scoped processes. Flutter 1980 passed / 3 skipped,
+analyze clean. This is NOT full device/network acceptance.
+
+- arm64-v8a SHA256: `e514d0298f97ed0a47795bc5183bc322ee188b666c1496a0b7b78c03de81dc7d`.
+- x86_64 SHA256: `61148c5ca51de6fcc29573215e404b7c91dc786bcfaba3c53b19ebcc1f2c4d3a`.
+
+See sibling `reports/current-apk-20261012.md`. Subsequent source changes
+restore checkout envelope fallback, nested list precedence/filtering,
+URL regex and ticket timestamp behavior; these are NOT yet in these APKs.
+A new freeze/build is required after their regression gate.
+
+## Previous rebuilt candidate — 2026-10-10
+
+The current two-ABI APKs include the purchase auth-state visibility and
+sheet-owned price-option identity fixes. Source manifest checks found zero
+build/smoke drift; offline native compilation, packaged strip equality,
+APK v2 signatures and a fresh isolated 60-second x86_64 cold start passed.
+The smoke remained at the unaccepted Disclaimer; no login/payment/VPN/TUN
+or ARM64 runtime acceptance is implied.
+
+- arm64-v8a SHA256: `bddb9cddacc8177c3b7615208ee3fa0a7ebcd7a2557291d2d320168fe97ac473`.
+- x86_64 SHA256: `09a8a5c6219e026234810c7ec91c1ff80fa29e89a478c886f32e75dc24faf6de`.
+
+Original signing/source provenance, original TLS bytes, device acceptance,
+full nested interop gate and unobserved payment/token/offline contracts remain
+open. See sibling `reports/current-apk-20261010.md` for exact build evidence.
+The first October 12 continuation added regression tests/documentation only.
+The subsequent direct AOT branch review restored live-history payment back
+handling, expiry presentation latching, empty-cache signature/lock handling,
+and advancement of the signed local-check clock watermark. These changes
+are now included in the first October 12 frozen candidate above, not the
+October 10 APKs. Evidence: sibling reports
+`payment-branch-audit-20261012.md` and `expiry-branch-audit-20261012.md`.
+Full nested offline testing still fails three V2Ray interop cases because
+`v2ray-core/v5@v5.51.2` is absent from cache; it is not a full nested pass.
+
+## Previous rebuilt candidate — 2026-10-09 (nonce-corrected)
+
+Current two-ABI release contains the awaited logging/connection gates, bounded
+atomic global ClientHello fallback, the explicit-only JLS/TLSMirror isolation,
+and the AOT-supported 32-character secure-hex request nonce. Newer
+JLS/TLSMirror remain explicit-only.
+- arm64-v8a SHA256: `00857a58999b5e74ff7250201d488b9a96b4481122c5582b9e2b8312beb806c4`.
+- x86_64 SHA256: `2e092cee8a2a981bef5a45f2e8c2b6012fabedb8255d33a54aef28e5fb3ab760`.
+
+Both offline denied-egress confirming Gradle builds passed, excluding ONLY
+build-time Crashlytics mapping upload. Expanded source-manifest stability,
+native strip/AGP packaging equality and APK signatures were verified. A fresh
+x86_64 isolated cold-start remained at the unaccepted Disclaimer for 60s with
+stable PID, stable candidate hash and no observed stopLog timeout or app fatal
+markers. Firebase invalid-key errors remain. This is not connected logging,
+TUN, handshake-byte parity or ARM64 runtime acceptance. See sibling
+`reports/rebuilt-isolated-20261009.md` and
+`reports/residual-parent-20261009.md` for full evidence.
+
+The earlier `a95a43...`/`892804...` pair is a historical pre-nonce candidate,
+not the current APK identity.
+
+## Previous candidate identity — rechecked 2026-10-09
+
+The checkpoints below are historical, not the latest APK identity. The final
+strictness-remediated candidate recorded in sibling
+`reports/resume-validation-20261008.md` was rehashed on 2026-10-09:
+
+- arm64 SHA256: `d827c8248eb378b626a5cec2d6bc9559b276fe0eb2dfd1549aae2e783b4d07ad`.
+- x86_64 SHA256: `f7441e0936ba95e7bd30bab022783b01ebf2a3ad21d4bf9348c7adbecebfae61`.
+
+The exact x86_64 candidate passed an isolated denied-egress cold-start/survival
+check at the **unaccepted Disclaimer**, not live login, VPN consent/TUN,
+protected routing, system revocation, payment or ARM64 execution acceptance.
+Firebase invalid-key/settings failures, pre-connection `stopLog` timeout and
+failed update checking remained in that smoke log. Legacy compatibility helpers
+remain disabled in production. See sibling
+`reports/strict-final-isolated-smoke-20261008.md` for boundaries and evidence.
+
+The About core action now points to the original AOT-confirmed
+`https://github.com/chen08209/Clash.Meta/tree/FlClash`; the earlier residual audit's
+source-URL mismatch is therefore historical, not an outstanding edit.
+Source changes include a modified nested `core/Clash.Meta` worktree: an outer
+Git patch alone is not a complete reproduction bundle. Original signing key and
+original dirty native-core source/provenance are still unavailable; no 100%
+restoration claim is justified.
+
+## Source continuation — 2026-10-09 (now in latest candidate)
+
+Logging completion is now awaited through controller/interface. CoreManager
+only dispatches logging while connected, applies the latest preference on
+connection/reconnection, serializes/coalesces pending changes, handles failures
+without a retry loop, and suppresses queued work after disposal. Consent,
+bootstrap ordering and transport timeouts are unchanged. Parent independent
+focused regression: **115 passed** (21 manager + 94 core), scoped analysis clean.
+API/logout **25 passed** and post-login/expiry **29 passed** separately.
+These source fixes are in the latest rebuilt candidate; the previous candidate
+hashes do not include them. Android evidence remains limited as stated above. See sibling `reports/continuation-20261009.md`.
+
+Original bounded ARM64 disassembly independently proves the historical global
+ClientHello fallback and unconditional config update/clear. The current library
+removed that global API; RESTLS certificate pinning is not its replacement.
+A bounded, concurrency-safe library restoration now passes focused/race tests
+and is packaged in the latest candidate. New-only transports must not inherit unsupported
+historical defaults, and changed TLS dependencies prevent handshake-byte parity
+claims. See sibling `reports/fingerprint-parity-20261009.md`.
+
 ## Rebuilt release checkpoint — 2026-10-08
 
 The login/bootstrap fixes are now included in fresh self-signed release APKs
@@ -326,7 +462,7 @@ This document now records the current workdir
   header names `X-Client-Id/Ts/Nonce/Sign/Sign-Version`, and HMAC input order
   `method\npath?query\nts\nnonce\nsha256(canonicalBody)` from
   `aot-dick-full/asm/fl_clash/common/dick_service_api.dart`.
-- UUID-v4 signing nonce and canonical body hashing.
+- Signing nonce: 16 secure random bytes encoded as 32 lowercase hex characters, and canonical body hashing (corrected by direct `_nonce` AOT review; not UUID-v4).
 - Login body `{email, password}` and `auth_data`/`accessToken` extraction.
 - Endpoints as literals: `POST /api/v1/passport/auth/login`,
   `GET /api/v1/user/getSubscribe`, `GET /api/v1/user/info`,
@@ -433,7 +569,7 @@ This document now records the current workdir
 - `validateStatus: (s) => s != null && s < 500` at `0x67b090` with false
   closure `0x67b754` is preserved globally, including the login request; the
   outer 401/422 mapping applies only when a DioException is actually thrown.
-- Tests cover signing, UUID-v4 nonce, typed list unwrapping, strict
+- Tests cover signing, 32-character hex nonce, typed list unwrapping, strict
   non-map rejection (`TypeError`), subscribe semantics, map-based gift
   summary, plan visibility/root price keys,
   checkout errors, login bodies/validation, and write bodies.
@@ -557,12 +693,15 @@ build manifests/toolchains) and an explicit Firebase decision.
 
 Before accepting the residual API patch as the new verified checkpoint:
 
-1. Temporarily set both `hooks.user_defines.setup.build_assets` and
-   `hooks.user_defines.rust_api.build_assets` to `false` in `pubspec.yaml`.
-2. Run `dart format`, focused Dick Service tests, broader `flutter test` if
-   available, and `flutter analyze --no-pub` via `/opt/flutter`.
-3. Restore both hook values to `true` and verify the diff contains no hook
-   changes (`git diff --check` clean except intended files).
+1. Keep both native `build_assets` hooks enabled by default. Current cached
+   verification succeeds without a bypass; the earlier disable-hook workaround
+   is historical, not a required gate.
+2. Run scoped `dart format`, focused and full `flutter test --no-pub`, and
+   scoped `flutter analyze --no-pub` via `/opt/flutter` inside a denied-egress
+   namespace with only loopback. Use existing caches and readonly Go modules.
+3. Verify no hook/dependency changes and `git diff --check`. If an exceptional
+   temporary hook bypass is required, record it and restore it before any build;
+   bypassed verification alone is not native build acceptance.
 4. Recheck `dick_rule.js` size and SHA-256.
 5. Review `git diff --stat`, commit, push `main`, and verify a clean worktree
    with `HEAD == origin/main`.

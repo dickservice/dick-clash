@@ -422,24 +422,6 @@ func releaseGeoUpdateFromHook(geoType string) {
 	delete(updateInFlight, key)
 }
 
-func handleUpdateGeoData(geoType string) string {
-	update, exist := geoResourceUpdaters[geoType]
-	if !exist {
-		logError("updateGeoData: unknown geo resource %q", geoType)
-		return "unknown geo resource: " + geoType
-	}
-	if !claimGeoUpdate(geoType) {
-		return "geo update already in progress: " + geoType
-	}
-	safeGoDetached("updateGeoData("+geoType+")", func() {
-		defer releaseGeoUpdate(geoType)
-		if err := update(); err != nil {
-			logError("updateGeoData(%s) error: %v", geoType, err)
-		}
-	})
-	return ""
-}
-
 func providerRequestErrorCode(err error) string {
 	message := err.Error()
 	if len(message) >= 4 && message[3] == ' ' {

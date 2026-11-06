@@ -25,6 +25,51 @@ class _CoreContainerState extends ConsumerState<CoreManager>
     with CoreEventListener {
   CoreController get _core => ref.read(coreHandlerProvider);
 
+  int _logRevision = 0;
+  bool _syncingLogs = false;
+
+  void _requestLogSync() {
+    _logRevision++;
+    if (!mounted ||
+        ref.read(coreStatusProvider) != CoreStatus.connected ||
+        _syncingLogs) {
+      return;
+    }
+    unawaited(_syncLogs());
+  }
+
+  Future<void> _syncLogs() async {
+    _syncingLogs = true;
+    try {
+      var attemptedRevision = -1;
+      // Serialize RPCs and coalesce changes made while one is pending. A
+      // connection transition also invalidates that attempt, so reconnect
+      // always reapplies the latest preference, even if it has not changed.
+      while (mounted &&
+          ref.read(coreStatusProvider) == CoreStatus.connected &&
+          attemptedRevision != _logRevision) {
+        attemptedRevision = _logRevision;
+        final openLogs = ref.read(appSettingProvider).openLogs;
+        try {
+          if (openLogs) {
+            await _core.startLog();
+          } else {
+            await _core.stopLog();
+          }
+        } catch (error) {
+          // Do not retry a failed attempt in a tight loop. A later preference
+          // change or connection will request a fresh attempt.
+          commonPrint.log(
+            'Failed to ${openLogs ? 'start' : 'stop'} core logging: $error',
+            logLevel: LogLevel.warning,
+          );
+        }
+      }
+    } finally {
+      _syncingLogs = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return widget.child;
@@ -52,10 +97,11 @@ class _CoreContainerState extends ConsumerState<CoreManager>
       prev,
       next,
     ) {
-      if (next) {
-        _core.startLog();
-      } else {
-        _core.stopLog();
+      _requestLogSync();
+    });
+    ref.listenManual(coreStatusProvider, (prev, next) {
+      if (prev != next) {
+        _requestLogSync();
       }
     }, fireImmediately: true);
   }

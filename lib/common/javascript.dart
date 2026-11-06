@@ -4,11 +4,18 @@ import 'package:fl_clash/common/exception.dart';
 import 'package:flutter/foundation.dart';
 import 'package:rust_api/rust_api.dart';
 
+import 'javascript_transport.dart';
+
 typedef ScriptEvaluator =
     Future<String> Function({required String script, required String config});
 
 @visibleForTesting
-ScriptEvaluator scriptEvaluator = evaluateScript;
+ScriptEvaluator scriptEvaluator = _nativeScriptEvaluator;
+
+Future<String> _nativeScriptEvaluator({
+  required String script,
+  required String config,
+}) => evaluateScript(script: script, config: config);
 
 Future<Map<String, dynamic>> handleEvaluate(
   String scriptContent,
@@ -18,19 +25,23 @@ Future<Map<String, dynamic>> handleEvaluate(
     config['proxy-providers'] = {};
   }
   final String result;
+  final evaluator = scriptEvaluator;
   try {
-    result = await scriptEvaluator(
+    result = await evaluator(
       script: scriptContent,
       config: json.encode(config),
     );
   } catch (e) {
     throw MessageException(e.toString());
   }
-  final decoded = json.decode(result);
-  if (decoded is! Map<String, dynamic>) {
+  // Select the owned native protocol by adapter identity, never user keys.
+  final decoded = identical(evaluator, _nativeScriptEvaluator)
+      ? decodeJavaScriptTransport(result)
+      : json.decode(result);
+  if (decoded is! Map) {
     throw const MessageException(
       'script did not return a configuration object',
     );
   }
-  return decoded;
+  return Map<String, dynamic>.from(decoded);
 }

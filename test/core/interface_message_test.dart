@@ -7,6 +7,7 @@ import 'package:test/test.dart';
 
 class _SilentCore extends CoreHandlerInterface {
   final invoked = <CoreMethod>[];
+  final argumentsSeen = <Object?>[];
 
   @override
   Future<T?> invokeMethod<T>({
@@ -15,6 +16,7 @@ class _SilentCore extends CoreHandlerInterface {
     Duration? timeout,
   }) async {
     invoked.add(method);
+    argumentsSeen.add(arguments);
     return null;
   }
 
@@ -96,6 +98,25 @@ void main() {
     );
   });
 
+  test(
+    'geo type-only and opt-in named arguments retain their shapes',
+    () async {
+      final core = _AnsweringCore('');
+      await core.updateGeoData('MMDB');
+      expect(core.argumentsSeen.single, 'MMDB');
+      await core.updateGeoData('GEOIP', name: 'custom.dat');
+      expect(core.argumentsSeen.last, {
+        'geo-type': 'GEOIP',
+        'geo-name': 'custom.dat',
+      });
+    },
+  );
+
+  test('geo completion error strings are returned verbatim', () async {
+    final core = _AnsweringCore('download failed');
+    expect(await core.updateGeoData('MMDB'), 'download failed');
+  });
+
   test('an empty answer still reads as success', () async {
     final core = _AnsweringCore('');
     expect(await core.setupConfig(_setupParams), isEmpty);
@@ -121,6 +142,8 @@ class _AnsweringCore extends _SilentCore {
     Object? arguments,
     Duration? timeout,
   }) async {
+    invoked.add(method);
+    argumentsSeen.add(arguments);
     return message as T;
   }
 }

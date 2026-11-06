@@ -500,7 +500,7 @@ class SetupAction extends _$SetupAction {
             params: _setupParams,
             preloadInvoke: preloadInvoke,
           );
-          if (message.isNotEmpty) {
+          if (message.isNotEmpty && !message.endsWith('is empty')) {
             throw MessageException(message);
           }
         } catch (e, s) {

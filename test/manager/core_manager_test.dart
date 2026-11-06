@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
@@ -25,6 +26,28 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../helpers/test_profiles.dart';
 
 class _MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
+
+class _FakeLogCoreController extends CoreController {
+  _FakeLogCoreController() : super.scoped(_MockCoreHandlerInterface());
+
+  final calls = <bool>[];
+  final pending = <Completer<void>>[];
+  bool holdCalls = false;
+
+  Future<void> _log(bool enabled) {
+    calls.add(enabled);
+    if (!holdCalls) return Future<void>.value();
+    final completion = Completer<void>();
+    pending.add(completion);
+    return completion.future;
+  }
+
+  @override
+  Future<void> startLog() => _log(true);
+
+  @override
+  Future<void> stopLog() => _log(false);
+}
 
 class _FakePathProvider extends PathProviderPlatform {
   final String root;
@@ -73,8 +96,8 @@ CoreEvent _geoUpdate({
 
 _MockCoreHandlerInterface _coreInterface() {
   final coreInterface = _MockCoreHandlerInterface();
-  when(() => coreInterface.startLog()).thenAnswer((_) {});
-  when(() => coreInterface.stopLog()).thenAnswer((_) {});
+  when(() => coreInterface.startLog()).thenAnswer((_) async {});
+  when(() => coreInterface.stopLog()).thenAnswer((_) async {});
   return coreInterface;
 }
 
@@ -82,11 +105,12 @@ Future<ProviderContainer> _pumpCoreManager(
   WidgetTester tester,
   CoreHandlerInterface coreInterface, {
   List<Override> overrides = const [],
+  CoreController? controller,
 }) async {
   final container = ProviderContainer(
     overrides: [
       coreHandlerProvider.overrideWithValue(
-        CoreController.scoped(coreInterface),
+        controller ?? CoreController.scoped(coreInterface),
       ),
       ...overrides,
     ],
@@ -159,7 +183,7 @@ void main() {
     tester,
   ) async {
     final coreInterface = _MockCoreHandlerInterface();
-    when(() => coreInterface.stopLog()).thenAnswer((_) {});
+    when(() => coreInterface.stopLog()).thenAnswer((_) async {});
     final container = ProviderContainer(
       overrides: [
         coreHandlerProvider.overrideWithValue(
@@ -240,8 +264,12 @@ void main() {
     final coreInterface = _coreInterface();
     final container = await _pumpCoreManager(tester, coreInterface);
 
-    verify(() => coreInterface.stopLog()).called(1);
+    verifyNever(() => coreInterface.stopLog());
     verifyNever(() => coreInterface.startLog());
+
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    await tester.pump();
+    verify(() => coreInterface.stopLog()).called(1);
 
     container
         .read(appSettingProvider.notifier)
@@ -258,6 +286,233 @@ void main() {
     verify(() => coreInterface.stopLog()).called(1);
 
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  group('connected logging gate', () {
+    void preference(ProviderContainer container, bool enabled) {
+      container
+          .read(appSettingProvider.notifier)
+          .update((state) => state.copyWith(openLogs: enabled));
+    }
+
+    void status(ProviderContainer container, CoreStatus value) {
+      container.read(coreStatusProvider.notifier).value = value;
+    }
+
+    for (final initial in [false, true]) {
+      testWidgets('pre-consent $initial dispatches nothing until connected', (
+        tester,
+      ) async {
+        final core = _FakeLogCoreController();
+        final container = await _pumpCoreManager(
+          tester,
+          _coreInterface(),
+          controller: core,
+          overrides: [
+            initProvider.overrideWithBuild((_, _) => false),
+            appSettingProvider.overrideWithBuild(
+              (_, _) => AppSettingProps(openLogs: initial),
+            ),
+            coreStatusProvider.overrideWithBuild(
+              (_, _) => CoreStatus.disconnected,
+            ),
+          ],
+        );
+        await tester.pump(const Duration(seconds: 11));
+        expect(container.read(initProvider), isFalse);
+        expect(core.calls, isEmpty);
+        status(container, CoreStatus.connecting);
+        preference(container, !initial);
+        await tester.pump();
+        expect(core.calls, isEmpty);
+        status(container, CoreStatus.connected);
+        await tester.pump();
+        expect(core.calls, [!initial]);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('already connected mount applies its current preference', (
+      tester,
+    ) async {
+      final core = _FakeLogCoreController();
+      await _pumpCoreManager(
+        tester,
+        _coreInterface(),
+        controller: core,
+        overrides: [
+          appSettingProvider.overrideWithBuild(
+            (_, _) => const AppSettingProps(openLogs: true),
+          ),
+          coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
+        ],
+      );
+      expect(core.calls, [true]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('disconnected changes coalesce and reconnect reapplies', (
+      tester,
+    ) async {
+      final core = _FakeLogCoreController();
+      final container = await _pumpCoreManager(
+        tester,
+        _coreInterface(),
+        controller: core,
+      );
+      status(container, CoreStatus.connected);
+      await tester.pump();
+      expect(core.calls, [false]);
+      status(container, CoreStatus.disconnected);
+      preference(container, true);
+      preference(container, false);
+      preference(container, true);
+      await tester.pump();
+      expect(core.calls, [false]);
+      status(container, CoreStatus.connected);
+      await tester.pump();
+      expect(core.calls, [false, true]);
+      status(container, CoreStatus.connecting);
+      status(container, CoreStatus.connected);
+      await tester.pump();
+      expect(core.calls, [false, true, true]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('pending calls serialize rapid changes to the latest value', (
+      tester,
+    ) async {
+      final core = _FakeLogCoreController()..holdCalls = true;
+      final container = await _pumpCoreManager(
+        tester,
+        _coreInterface(),
+        controller: core,
+      );
+      status(container, CoreStatus.connected);
+      preference(container, true);
+      preference(container, false);
+      preference(container, true);
+      expect(core.calls, [false]);
+      core.pending[0].complete();
+      await tester.pump();
+      expect(core.calls, [false, true]);
+      core.pending[1].complete();
+      await tester.pump();
+      expect(core.calls, [false, true]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('pending completion while disconnected dispatches nothing', (
+      tester,
+    ) async {
+      final core = _FakeLogCoreController()..holdCalls = true;
+      final container = await _pumpCoreManager(
+        tester,
+        _coreInterface(),
+        controller: core,
+      );
+      status(container, CoreStatus.connected);
+      status(container, CoreStatus.disconnected);
+      preference(container, true);
+      core.pending[0].complete();
+      await tester.pump();
+      expect(core.calls, [false]);
+      status(container, CoreStatus.connected);
+      expect(core.calls, [false, true]);
+      core.pending[1].complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('reconnect during pending call invalidates the old attempt', (
+      tester,
+    ) async {
+      final core = _FakeLogCoreController()..holdCalls = true;
+      final container = await _pumpCoreManager(
+        tester,
+        _coreInterface(),
+        controller: core,
+      );
+      status(container, CoreStatus.connected);
+      status(container, CoreStatus.disconnected);
+      status(container, CoreStatus.connected);
+      expect(core.calls, [false]);
+      core.pending[0].complete();
+      await tester.pump();
+      expect(core.calls, [false, false]);
+      core.pending[1].complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    for (final error in <Object>[
+      const CoreMethodException(code: 'logging_failed', message: 'rejected'),
+      StateError('transport failed'),
+    ]) {
+      testWidgets('handles $error without looping and retries on reconnect', (
+        tester,
+      ) async {
+        final core = _FakeLogCoreController()..holdCalls = true;
+        final container = await _pumpCoreManager(
+          tester,
+          _coreInterface(),
+          controller: core,
+        );
+        status(container, CoreStatus.connected);
+        core.pending[0].completeError(error);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(core.calls, [false]);
+        status(container, CoreStatus.disconnected);
+        status(container, CoreStatus.connected);
+        expect(core.calls, [false, false]);
+        core.pending[1].complete();
+        await tester.pump();
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
+    }
+
+    testWidgets('failed start still applies a newer stop preference', (
+      tester,
+    ) async {
+      final core = _FakeLogCoreController()..holdCalls = true;
+      final container = await _pumpCoreManager(
+        tester,
+        _coreInterface(),
+        controller: core,
+      );
+      preference(container, true);
+      status(container, CoreStatus.connected);
+      preference(container, false);
+      expect(core.calls, [true]);
+      core.pending[0].completeError(
+        const CoreMethodException(code: 'logging_failed', message: 'rejected'),
+      );
+      await tester.pump();
+      expect(core.calls, [true, false]);
+      expect(tester.takeException(), isNull);
+      core.pending[1].complete();
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
+    testWidgets('disposal suppresses queued work and handles pending errors', (
+      tester,
+    ) async {
+      final core = _FakeLogCoreController()..holdCalls = true;
+      final container = await _pumpCoreManager(
+        tester,
+        _coreInterface(),
+        controller: core,
+      );
+      status(container, CoreStatus.connected);
+      preference(container, true);
+      await tester.pumpWidget(const SizedBox.shrink());
+      core.pending[0].completeError(StateError('disposed transport'));
+      await tester.pump();
+      expect(core.calls, [false]);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('core logs are recorded for the logs view', (tester) async {

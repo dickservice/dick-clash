@@ -45,7 +45,6 @@ class DickServiceApi {
               headers: {'User-Agent': userAgent},
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 15),
-              validateStatus: (s) => s != null && s < 500,
             ),
           ) {
     this.dio.interceptors.add(_ClientSignatureInterceptor());
@@ -53,23 +52,28 @@ class DickServiceApi {
 
   // Verified verbs, bodies, headers, and response handling from AOT call sites.
   Future<List<DickServicePlan>> fetchPlans() async {
-    final res = await dio.get<Map<String, dynamic>>(
+    final res = await dio.get<dynamic>(
       epPlanFetch,
-      options: Options(headers: {'Accept': 'application/json'}),
+      options: Options(
+        responseType: ResponseType.json,
+        headers: {'Accept': 'application/json'},
+      ),
     );
     final response = _asMap(res.data);
     final data = response['data'];
     if (data is! List) throw Exception('套餐列表返回格式异常');
     return data
+        .whereType<Map>()
         .map((e) => DickServicePlan.fromJson(Map<String, dynamic>.from(e)))
         .where((plan) => plan.show)
-        .toList();
+        .toList(growable: false);
   }
 
   Future<Map<String, dynamic>> fetchUserInfo(String token) async {
-    final res = await dio.get<Map<String, dynamic>>(
+    final res = await dio.get<dynamic>(
       epUserInfo,
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -77,9 +81,10 @@ class DickServiceApi {
   }
 
   Future<Map<String, dynamic>> getSubscribe(String token) async {
-    final res = await dio.get<Map<String, dynamic>>(
+    final res = await dio.get<dynamic>(
       epGetSubscribe,
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -102,6 +107,7 @@ class DickServiceApi {
 
   /// GET /api/v1/user/getSubscribe then unwrap+findUrl (AOT fetchSubscribeUrlFromAuthData)
   Future<String?> fetchSubscribeUrlFromAuthData(String token) async {
+    if (token.isEmpty) return null;
     final m = await getSubscribe(token);
     final data = _unwrap(m);
     return _findUrl(data);
@@ -127,37 +133,41 @@ class DickServiceApi {
   }
 
   Future<List<DickServiceUserOrder>> fetchOrders(String token) async {
-    final res = await dio.get<Map<String, dynamic>>(
+    final res = await dio.get<dynamic>(
       epOrderFetch,
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
     final response = _asMap(res.data);
     _throwIfFailed(response);
     final data = response['data'];
-    final raw = data is Map ? data['orders'] : data;
+    final raw = data is Map ? (data['data'] ?? data['orders']) : data;
     if (raw is! List) throw Exception('订单列表返回格式异常');
     return raw
+        .whereType<Map>()
         .map((e) => DickServiceUserOrder.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+        .toList(growable: false);
   }
 
   Future<List<DickServiceTicket>> fetchTickets(String token) async {
-    final res = await dio.get<Map<String, dynamic>>(
+    final res = await dio.get<dynamic>(
       epTicketFetch,
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
     final response = _asMap(res.data);
     _throwIfFailed(response);
     final data = response['data'];
-    final raw = data is Map ? data['tickets'] : data;
+    final raw = data is Map ? (data['data'] ?? data['tickets']) : data;
     if (raw is! List) throw Exception('工单列表返回格式异常');
     return raw
+        .whereType<Map>()
         .map((e) => DickServiceTicket.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+        .toList(growable: false);
   }
 
   Future<DickServiceOrder> createOrder(
@@ -170,10 +180,11 @@ class DickServiceApi {
     if (couponCode != null && couponCode.isNotEmpty) {
       body['coupon_code'] = couponCode;
     }
-    final res = await dio.post<Map<String, dynamic>>(
+    final res = await dio.post<dynamic>(
       epOrderSave,
       data: body,
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -189,10 +200,11 @@ class DickServiceApi {
     String tradeNo,
     int method,
   ) async {
-    final res = await dio.post<Map<String, dynamic>>(
+    final res = await dio.post<dynamic>(
       epOrderCheckout,
       data: {'trade_no': tradeNo, 'method': method},
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -208,10 +220,11 @@ class DickServiceApi {
     String token,
     String code,
   ) async {
-    final res = await dio.post<Map<String, dynamic>>(
+    final res = await dio.post<dynamic>(
       epGiftCardRedeem,
       data: {'code': code},
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -229,10 +242,11 @@ class DickServiceApi {
     required String message,
     required String subject,
   }) async {
-    final res = await dio.post<Map<String, dynamic>>(
+    final res = await dio.post<dynamic>(
       epTicketSave,
       data: {'subject': subject, 'message': message, 'level': level},
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -240,10 +254,11 @@ class DickServiceApi {
   }
 
   Future<void> cancelOrder(String token, String tradeNo) async {
-    final res = await dio.post<Map<String, dynamic>>(
+    final res = await dio.post<dynamic>(
       epOrderCancel,
       data: {'trade_no': tradeNo},
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -251,16 +266,23 @@ class DickServiceApi {
   }
 
   Future<String> resetSecurity(String token) async {
-    final res = await dio.get<Map<String, dynamic>>(
+    final res = await dio.get<dynamic>(
       epResetSecurity,
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
     final response = _asMap(res.data);
     _throwIfFailed(response);
     final data = response['data'];
-    final url = _findUrl(data is Map ? data : response);
+    if (data is String) {
+      final directUrl = _extractUrl(data);
+      if (directUrl != null) return directUrl;
+    }
+    final url = _findUrl(
+      data is Map ? Map<String, dynamic>.from(data) : response,
+    );
     if (url == null) throw Exception('重置成功，但新订阅链接返回为空');
     return url;
   }
@@ -274,12 +296,12 @@ class DickServiceApi {
       if (u != null) return {'url': u};
       if (_looksLikeHtml(data)) return {'html': data};
     }
-    if (data is Map) {
-      final u = _findUrl(data);
-      if (u != null) return {'url': u};
-      final h = _findHtml(data);
-      if (h != null) return {'html': h};
-    }
+    // AOT 0x8b35bc uses the outer envelope only for non-Map data.
+    final payment = data is Map ? Map<String, dynamic>.from(data) : m;
+    final u = _findUrl(payment);
+    if (u != null) return {'url': u};
+    final h = _findHtml(payment);
+    if (h != null) return {'html': h};
     throw Exception('支付链接返回为空');
   }
 
@@ -292,10 +314,13 @@ class DickServiceApi {
     String email,
     String password,
   ) async {
-    final res = await dio.post<Map<String, dynamic>>(
+    final res = await dio.post<dynamic>(
       endpoint.uri(epLogin).toString(),
       data: {'email': email, 'password': password},
-      options: Options(headers: {'Accept': 'application/json'}),
+      options: Options(
+        responseType: ResponseType.json,
+        headers: {'Accept': 'application/json'},
+      ),
     );
     final response = _asMap(res.data);
     final data = _unwrap(response);
@@ -303,9 +328,10 @@ class DickServiceApi {
     if (token == null || token.isEmpty) {
       throw Exception('Login succeeded but auth data is missing');
     }
-    final subscribe = await dio.get<Map<String, dynamic>>(
+    final subscribe = await dio.get<dynamic>(
       endpoint.uri(epGetSubscribe).toString(),
       options: Options(
+        responseType: ResponseType.json,
         headers: {'Authorization': token, 'Accept': 'application/json'},
       ),
     );
@@ -335,7 +361,6 @@ class DickServiceApi {
     _throwIfFailed(m);
     final d = m['data'];
     if (d is Map<String, dynamic>) return d;
-    if (d is Map) return Map<String, dynamic>.from(d);
     return m;
   }
 
@@ -343,8 +368,8 @@ class DickServiceApi {
     s = s.trim();
     if (s.startsWith('http://') || s.startsWith('https://')) return s;
     final m = RegExp(
-      r'https?://[^\s"'
-      '<>]+',
+      r'''https?://[^\s"'<>]+''',
+      caseSensitive: false,
     ).firstMatch(s);
     return m?.group(0);
   }
@@ -385,8 +410,14 @@ class DickServiceApi {
         }
       }
       for (final val in v.values) {
-        if (val is Map || val is String) {
-          final u = _findUrl(val);
+        if (val is Map) {
+          final nested = val is Map<String, dynamic>
+              ? val
+              : Map<String, dynamic>.from(val);
+          final u = _findUrl(nested);
+          if (u != null) return u;
+        } else if (val is String) {
+          final u = _extractUrl(val);
           if (u != null) return u;
         }
       }
@@ -414,7 +445,10 @@ class DickServiceApi {
       }
       for (final candidate in value.values) {
         if (candidate is Map) {
-          final result = _findAuthData(candidate);
+          final nested = candidate is Map<String, dynamic>
+              ? candidate
+              : Map<String, dynamic>.from(candidate);
+          final result = _findAuthData(nested);
           if (result != null) return result;
         }
       }
@@ -430,7 +464,10 @@ class DickServiceApi {
         if (val is String && _looksLikeHtml(val)) return val;
       }
       for (final val in v.values) {
-        final h = _findHtml(val);
+        final nested = val is Map && val is! Map<String, dynamic>
+            ? Map<String, dynamic>.from(val)
+            : val;
+        final h = _findHtml(nested);
         if (h != null) return h;
       }
     }
@@ -480,19 +517,14 @@ class _ClientSignatureInterceptor extends Interceptor {
   List<int> _canonicalBody(dynamic data) {
     if (data == null) return const [];
     if (data is Map) return utf8.encode(jsonEncode(data));
-    if (data is List<int>) return data;
-    if (data is String) return utf8.encode(data);
     return utf8.encode(data.toString());
   }
 
   String _nonce() {
     final bytes = List<int>.generate(16, (_) => _secure.nextInt(256));
-    bytes[6] = (bytes[6] & 0x0f) | 0x40;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).toList();
-    return '${hex.sublist(0, 4).join()}-${hex.sublist(4, 6).join()}-'
-        '${hex.sublist(6, 8).join()}-${hex.sublist(8, 10).join()}-'
-        '${hex.sublist(10).join()}';
+    // AOT _nonce (0xc14c20..0xc14d48) joins 16 secure random bytes as
+    // padded hex directly; the shared hex closure is not a uuidV4 call.
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 }
 
