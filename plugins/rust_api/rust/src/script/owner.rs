@@ -57,10 +57,16 @@ pub(super) struct TimerPumpResult {
 #[derive(Debug)]
 pub(super) enum Command {
     Evaluate(String),
+    EvaluateRooted(String),
     InstallTimers,
     AdvanceTimerClock(u64),
     TakeTimerRequests(usize),
-    QueueTimerEvent { id: TimerId, now_ms: u64 },
+    PumpJobs(usize),
+    Snapshot,
+    QueueTimerEvent {
+        id: TimerId,
+        now_ms: u64,
+    },
     PumpTimerEvents(usize),
     CancelTimer(TimerId),
     RetainedTimers,
@@ -72,11 +78,14 @@ pub(super) enum Command {
 impl Command {
     fn validate(&self) -> OwnerResult<()> {
         match self {
-            Self::Evaluate(source) if source.len() > MAX_SOURCE_BYTES => {
+            Self::Evaluate(source) | Self::EvaluateRooted(source)
+                if source.len() > MAX_SOURCE_BYTES =>
+            {
                 Err(OwnerError::SourceTooLarge)
             }
             Self::TakeTimerRequests(limit)
             | Self::PumpTimerEvents(limit)
+            | Self::PumpJobs(limit)
             | Self::ReleaseFailedTimers(limit)
                 if *limit > MAX_PUMP_STEPS =>
             {
@@ -92,6 +101,7 @@ pub(super) enum Reply {
     Evaluated(String),
     Done,
     TimerRequests(Vec<TimerRequest>),
+    JobsExecuted(usize),
     Queued(bool),
     TimerEvents(TimerPumpResult),
     Cancelled(bool),
@@ -107,7 +117,10 @@ pub(super) struct Pending {
 
 impl Pending {
     pub(super) fn wait(self) -> OwnerResult<Reply> {
-        let result = self.receiver.recv().unwrap_or(Err(OwnerError::WorkerStopped));
+        let result = self
+            .receiver
+            .recv()
+            .unwrap_or(Err(OwnerError::WorkerStopped));
         let state = self.shared.state();
         match &state.terminal {
             Some(reason) => Err(reason.clone()),
@@ -184,6 +197,10 @@ impl OwnerHandle {
 
     pub(super) fn dispose(&self) {
         self.0.terminate(OwnerError::Disposed);
+    }
+
+    pub(super) fn timer_token(&self, index: String) -> TimerId {
+        Local::token(&self.0.scope, index)
     }
 }
 
@@ -279,6 +296,7 @@ impl Drop for WorkerExit {
 
 struct TimerEntry {
     id: RuntimeTimerId,
+    deadline_ms: u64,
     failed: bool,
 }
 
@@ -353,6 +371,9 @@ impl Local {
                 Ok(Reply::Held(id))
             }
             Command::Evaluate(source) => self.runtime.evaluate(&source).map(Reply::Evaluated),
+            Command::EvaluateRooted(source) => {
+                self.runtime.evaluate_rooted(&source).map(Reply::Evaluated)
+            }
             Command::InstallTimers => self.runtime.install_timers().map(|()| Reply::Done),
             Command::AdvanceTimerClock(now_ms) => self
                 .runtime
@@ -367,6 +388,7 @@ impl Local {
                         index.clone(),
                         TimerEntry {
                             id: request.id,
+                            deadline_ms: request.deadline_ms,
                             failed: false,
                         },
                     );
@@ -379,6 +401,8 @@ impl Local {
                 }
                 Ok(Reply::TimerRequests(output))
             }
+            Command::PumpJobs(limit) => self.runtime.pump_jobs(limit).map(Reply::JobsExecuted),
+            Command::Snapshot => self.runtime.snapshot().map(Reply::Evaluated),
             Command::QueueTimerEvent { id, now_ms } => {
                 Self::check_scope(scope, &id)?;
                 let queued = match self.timers.get(&id.index) {
@@ -611,6 +635,48 @@ mod tests {
     }
 
     #[test]
+    fn rejected_oversized_rooted_source_preserves_the_previous_root() {
+        let mut owner = RuntimeOwner::new(1).unwrap();
+        let handle = owner.handle();
+        let initial = match request(&handle, Command::EvaluateRooted("41".into())) {
+            Reply::Evaluated(output) => output,
+            other => panic!("unexpected reply: {other:?}"),
+        };
+        let hold = Hold::enter(&handle);
+        // Both ASCII and multibyte input must be rejected before execution can
+        // clear the retained result, even while the worker is occupied.
+        for source in [
+            " ".repeat(MAX_SOURCE_BYTES + 1),
+            "é".repeat(MAX_SOURCE_BYTES / 2 + 1),
+        ] {
+            assert!(matches!(
+                handle.submit(Command::EvaluateRooted(source)),
+                Err(OwnerError::SourceTooLarge)
+            ));
+        }
+        assert!(handle.0.state().queue.is_empty());
+        hold.release().unwrap();
+        match request(&handle, Command::Snapshot) {
+            Reply::Evaluated(output) => assert_eq!(output, initial),
+            other => panic!("unexpected reply: {other:?}"),
+        }
+        // Exactly the byte limit remains admissible, including UTF-8 comments.
+        let source = format!("/*{}*/42", "é".repeat((MAX_SOURCE_BYTES - 6) / 2));
+        assert_eq!(source.len(), MAX_SOURCE_BYTES);
+        match request(&handle, Command::EvaluateRooted(source)) {
+            Reply::Evaluated(output) => {
+                assert_eq!(serde_json::from_str::<Json>(&output).unwrap()[2], json!(["int", 42]));
+                match request(&handle, Command::Snapshot) {
+                    Reply::Evaluated(snapshot) => assert_eq!(snapshot, output),
+                    other => panic!("unexpected reply: {other:?}"),
+                }
+            }
+            other => panic!("unexpected reply: {other:?}"),
+        }
+        owner.dispose().unwrap();
+    }
+
+    #[test]
     fn concurrent_callers_serialize_real_evaluations_on_one_owner_thread() {
         let mut owner = RuntimeOwner::new(MAX_QUEUE).unwrap();
         let handle = owner.handle();
@@ -666,7 +732,12 @@ mod tests {
         );
         let timer = requests(&handle, 1).pop().unwrap();
         assert_eq!(
-            (timer.channel, timer.id.index(), timer.timeout_ms, timer.deadline_ms),
+            (
+                timer.channel,
+                timer.id.index(),
+                timer.timeout_ms,
+                timer.deadline_ms
+            ),
             ("SetTimeout", "0", 25, 125)
         );
         assert_eq!(scalar(&handle, "order"), json!(["string", ""]));
@@ -678,7 +749,13 @@ mod tests {
             Err(OwnerError::Runtime(error)) if error.contains("before")
         ));
         for expected in [true, false] {
-            match request(&handle, Command::QueueTimerEvent { id: timer.id.clone(), now_ms: 125 }) {
+            match request(
+                &handle,
+                Command::QueueTimerEvent {
+                    id: timer.id.clone(),
+                    now_ms: 125,
+                },
+            ) {
                 Reply::Queued(queued) => assert_eq!(queued, expected),
                 other => panic!("unexpected reply: {other:?}"),
             }
@@ -696,12 +773,21 @@ mod tests {
             (nested.id.index(), nested.timeout_ms, nested.deadline_ms),
             ("1", 0, 125)
         );
-        request(&handle, Command::QueueTimerEvent { id: nested.id, now_ms: 125 });
+        request(
+            &handle,
+            Command::QueueTimerEvent {
+                id: nested.id,
+                now_ms: 125,
+            },
+        );
         assert_eq!(pump(&handle, 1).callbacks.len(), 1);
         assert_eq!(scalar(&handle, "order"), json!(["string", "5n"]));
         assert_eq!(count(&handle, Command::RetainedTimers), 0);
         assert_eq!(
-            scalar(&handle, "[typeof clearTimeout, typeof fetch, typeof XMLHttpRequest].join(',')"),
+            scalar(
+                &handle,
+                "[typeof clearTimeout, typeof fetch, typeof XMLHttpRequest].join(',')"
+            ),
             json!(["string", "undefined,undefined,undefined"])
         );
         owner.dispose().unwrap();
@@ -725,9 +811,13 @@ mod tests {
         assert_eq!(timers.len(), 3);
         assert!(requests(&handle, 1).is_empty());
         for index in [2, 0, 1] {
-            request(&handle, Command::QueueTimerEvent {
-                id: timers[index].id.clone(), now_ms: 10,
-            });
+            request(
+                &handle,
+                Command::QueueTimerEvent {
+                    id: timers[index].id.clone(),
+                    now_ms: 10,
+                },
+            );
         }
         assert!(pump(&handle, 0).ready_remaining);
         let first = pump(&handle, 1);
@@ -741,7 +831,13 @@ mod tests {
         assert_eq!(scalar(&handle, "order"), json!(["string", "cab"]));
         assert_eq!(count(&handle, Command::RetainedTimers), 0);
         assert!(matches!(
-            request(&handle, Command::QueueTimerEvent { id: timers.remove(0).id, now_ms: 10 }),
+            request(
+                &handle,
+                Command::QueueTimerEvent {
+                    id: timers.remove(0).id,
+                    now_ms: 10
+                }
+            ),
             Reply::Queued(false)
         ));
         owner.dispose().unwrap();
@@ -761,7 +857,10 @@ mod tests {
         let y = requests(&b, 1).pop().unwrap().id;
         assert_eq!(x.index(), y.index());
         for command in [
-            Command::QueueTimerEvent { id: x.clone(), now_ms: 0 },
+            Command::QueueTimerEvent {
+                id: x.clone(),
+                now_ms: 0,
+            },
             Command::CancelTimer(x.clone()),
         ] {
             assert!(matches!(
@@ -769,12 +868,20 @@ mod tests {
                 Err(OwnerError::Runtime(error)) if error.contains("different owner")
             ));
         }
-        request(&a, Command::QueueTimerEvent { id: x.clone(), now_ms: 0 });
+        request(
+            &a,
+            Command::QueueTimerEvent {
+                id: x.clone(),
+                now_ms: 0,
+            },
+        );
         assert!(matches!(
-            request(&a, Command::CancelTimer(x.clone())), Reply::Cancelled(true)
+            request(&a, Command::CancelTimer(x.clone())),
+            Reply::Cancelled(true)
         ));
         assert!(matches!(
-            request(&a, Command::CancelTimer(x.clone())), Reply::Cancelled(false)
+            request(&a, Command::CancelTimer(x.clone())),
+            Reply::Cancelled(false)
         ));
         assert!(pump(&a, 1).callbacks.is_empty());
         left.dispose().unwrap();
@@ -804,21 +911,34 @@ mod tests {
             }, 0);
             setTimeout(() => touched += 100, -1); 0",
         );
-        let timers = requests(&handle, 12);
+        let timers = requests(&handle, 13);
         for timer in &timers {
-            request(&handle, Command::QueueTimerEvent { id: timer.id.clone(), now_ms: 0 });
+            request(
+                &handle,
+                Command::QueueTimerEvent {
+                    id: timer.id.clone(),
+                    now_ms: 0,
+                },
+            );
         }
         for _ in 0..12 {
             let report = pump(&handle, MAX_PUMP_STEPS);
             assert_eq!(report.callbacks.len(), 1);
-            assert!(report.callbacks[0].result.as_ref().unwrap_err().contains("owner timer"));
+            assert!(report.callbacks[0]
+                .result
+                .as_ref()
+                .unwrap_err()
+                .contains("owner timer"));
         }
+        let negative_delay = pump(&handle, 1);
+        assert_eq!(negative_delay.callbacks.len(), 1);
+        assert!(negative_delay.callbacks[0].result.is_ok());
         assert!(pump(&handle, 1).callbacks.is_empty());
-        assert_eq!(scalar(&handle, "touched"), json!(["int", 12]));
-        assert_eq!(count(&handle, Command::RetainedTimers), 13);
+        assert_eq!(scalar(&handle, "touched"), json!(["int", 112]));
+        assert_eq!(count(&handle, Command::RetainedTimers), 12);
         assert_eq!(count(&handle, Command::ReleaseFailedTimers(0)), 0);
         assert_eq!(count(&handle, Command::ReleaseFailedTimers(1)), 1);
-        assert_eq!(count(&handle, Command::RetainedTimers), 12);
+        assert_eq!(count(&handle, Command::RetainedTimers), 11);
         assert!(matches!(
             request(&handle, Command::CancelTimer(timers[0].id.clone())),
             Reply::Cancelled(false)
@@ -827,7 +947,7 @@ mod tests {
             request(&handle, Command::CancelTimer(timers[1].id.clone())),
             Reply::Cancelled(true)
         ));
-        assert_eq!(count(&handle, Command::ReleaseFailedTimers(1024)), 11);
+        assert_eq!(count(&handle, Command::ReleaseFailedTimers(1024)), 10);
         assert_eq!(count(&handle, Command::RetainedTimers), 0);
         scalar(&handle, "setTimeout(() => touched++, 0); 0");
         assert_eq!(requests(&handle, 1)[0].id.index(), "13");
@@ -839,9 +959,18 @@ mod tests {
         let mut owner = RuntimeOwner::new(8).unwrap();
         let handle = owner.handle();
         request(&handle, Command::InstallTimers);
-        scalar(&handle, "let touched = 0; setTimeout(() => touched++, 0); 0");
+        scalar(
+            &handle,
+            "let touched = 0; setTimeout(() => touched++, 0); 0",
+        );
         let timer = requests(&handle, 1).pop().unwrap().id;
-        request(&handle, Command::QueueTimerEvent { id: timer.clone(), now_ms: 0 });
+        request(
+            &handle,
+            Command::QueueTimerEvent {
+                id: timer.clone(),
+                now_ms: 0,
+            },
+        );
         let hold = Hold::enter(&handle);
         let executions = handle.0.executions.load(Ordering::SeqCst);
         let queued: Vec<_> = [
@@ -862,7 +991,10 @@ mod tests {
             assert!(matches!(pending.wait(), Err(OwnerError::Disposed)));
         }
         assert!(matches!(
-            handle.submit(Command::QueueTimerEvent { id: timer, now_ms: 20 }),
+            handle.submit(Command::QueueTimerEvent {
+                id: timer,
+                now_ms: 20
+            }),
             Err(OwnerError::Disposed)
         ));
         assert!(matches!(hold.release(), Err(OwnerError::Disposed)));
@@ -882,7 +1014,8 @@ mod tests {
             .submit(Command::Evaluate("while (true) {}".into()))
             .unwrap();
         assert!(matches!(
-            handle.submit(Command::RetainedTimers), Err(OwnerError::QueueFull)
+            handle.submit(Command::RetainedTimers),
+            Err(OwnerError::QueueFull)
         ));
         handle.cancel();
         handle.cancel();
@@ -890,7 +1023,8 @@ mod tests {
         assert!(matches!(stale.wait(), Err(OwnerError::Cancelled)));
         assert!(matches!(hold.release(), Err(OwnerError::Cancelled)));
         assert!(matches!(
-            handle.submit(Command::Evaluate("1".into())), Err(OwnerError::Cancelled)
+            handle.submit(Command::Evaluate("1".into())),
+            Err(OwnerError::Cancelled)
         ));
         owner.join().unwrap();
         assert_eq!(handle.0.executions.load(Ordering::SeqCst), executions);
@@ -906,7 +1040,9 @@ mod tests {
             ))
             .unwrap();
         let stale = handle
-            .submit(Command::Evaluate("throw new Error('stale evaluation')".into()))
+            .submit(Command::Evaluate(
+                "throw new Error('stale evaluation')".into(),
+            ))
             .unwrap();
         await_active_command(&handle, 1);
         handle.cancel();
@@ -931,7 +1067,9 @@ mod tests {
         request(&handle, Command::QueueTimerEvent { id, now_ms: 0 });
         let running = handle.submit(Command::PumpTimerEvents(1)).unwrap();
         let stale = handle
-            .submit(Command::Evaluate("throw new Error('stale timer result')".into()))
+            .submit(Command::Evaluate(
+                "throw new Error('stale timer result')".into(),
+            ))
             .unwrap();
         await_active_command(&handle, 5);
         owner.dispose().unwrap();
@@ -959,7 +1097,10 @@ mod tests {
                     match handle.submit(command) {
                         Ok(pending) => assert!(matches!(pending.wait(), Err(OwnerError::Disposed))),
                         Err(error) => {
-                            assert!(matches!(error, OwnerError::Disposed | OwnerError::QueueFull))
+                            assert!(matches!(
+                                error,
+                                OwnerError::Disposed | OwnerError::QueueFull
+                            ))
                         }
                     }
                 })
@@ -1017,7 +1158,10 @@ mod tests {
         }
         for source in ["throw new Error('owner evaluation')", "let broken = ;"] {
             assert!(matches!(
-                handle.submit(Command::Evaluate(source.into())).unwrap().wait(),
+                handle
+                    .submit(Command::Evaluate(source.into()))
+                    .unwrap()
+                    .wait(),
                 Err(OwnerError::Runtime(_))
             ));
             assert_eq!(scalar(&handle, "1 + 2"), json!(["int", 3]));
@@ -1087,7 +1231,10 @@ mod tests {
         let owner = RuntimeOwner::new(4).unwrap();
         let handle = owner.handle();
         request(&handle, Command::InstallTimers);
-        scalar(&handle, "setTimeout(() => {}, 0); setTimeout(() => {}, -1); 0");
+        scalar(
+            &handle,
+            "setTimeout(() => {}, 0); setTimeout(() => {}, -1); 0",
+        );
         let id = requests(&handle, 1).pop().unwrap().id;
         request(&handle, Command::QueueTimerEvent { id, now_ms: 0 });
         let hold = Hold::enter(&handle);
@@ -1102,11 +1249,16 @@ mod tests {
         let (state, timeout) = handle
             .0
             .wake
-            .wait_timeout_while(state, Duration::from_secs(3), |state| state.terminal.is_none())
+            .wait_timeout_while(state, Duration::from_secs(3), |state| {
+                state.terminal.is_none()
+            })
             .unwrap();
         assert!(!timeout.timed_out());
         drop(state);
-        assert!(matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
         assert!(matches!(stale.wait(), Err(OwnerError::Disposed)));
         assert!(matches!(hold.release(), Err(OwnerError::Disposed)));
         receiver.recv_timeout(Duration::from_secs(3)).unwrap();
@@ -1126,20 +1278,33 @@ mod tests {
             hold.release().unwrap();
             assert_eq!(scalar(&handle, "total"), json!(["int", 1]));
             request(&handle, Command::InstallTimers);
-            scalar(&handle, "setTimeout(() => {}, 0); setTimeout(() => {}, -1); 0");
+            scalar(
+                &handle,
+                "setTimeout(() => {}, 0); setTimeout(() => {}, -1); 0",
+            );
             let timer = requests(&handle, 1).pop().unwrap().id;
-            request(&handle, Command::QueueTimerEvent { id: timer, now_ms: 0 });
+            request(
+                &handle,
+                Command::QueueTimerEvent {
+                    id: timer,
+                    now_ms: 0,
+                },
+            );
             owner.dispose().unwrap();
             owner.join().unwrap();
             assert!(owner.worker.is_none());
             drop(owner);
             assert!(matches!(
-                handle.submit(Command::Evaluate("1".into())), Err(OwnerError::Disposed)
+                handle.submit(Command::Evaluate("1".into())),
+                Err(OwnerError::Disposed)
             ));
         }
         let owner = RuntimeOwner::new(1).unwrap();
         let handle = owner.handle();
         drop(owner);
-        assert!(matches!(handle.submit(Command::Evaluate("1".into())), Err(OwnerError::Disposed)));
+        assert!(matches!(
+            handle.submit(Command::Evaluate("1".into())),
+            Err(OwnerError::Disposed)
+        ));
     }
 }

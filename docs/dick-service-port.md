@@ -349,9 +349,10 @@ Subsequent verified page/model checkpoints are now integrated through
   `0x88cdb8` and `0xab0bf8`.
 - `dab78a2`: expiry-time equality counts as expired and negative expiry values
   map to the Unix epoch, matching `0x685fa0` and `0x685ff8`.
-- The remaining-time label checks whether the full duration is negative before
-  truncating to days, so an expiry from earlier today is `已过期` rather than
-  `今天到期` (`0x8f4ca8–0x8f4cd4`).
+- The remaining-time label truncates the expiry duration to whole days before
+  checking whether it is negative. An expiry from earlier today therefore
+  displays `今天到期`, matching the original model and AOT
+  (`0x8f4ca8–0x8f4cd4`).
 - Purchase recovery now matches the APK's `_findLatestPayableTradeNo`
   fallback (`0x91f174–0x91f670`): when `order/save` returns no trade number,
   re-fetch orders and select a non-empty, status-0 order with the selected
@@ -384,7 +385,8 @@ The previous integrated checkpoint was committed and pushed as `5e9c9d6`
 The earlier `c25c2cb` checkpoint had the broader 61-test integration suite.
 Since then the residual audit corrections (login's outer DioException mapping
 `0x88ba8c`, plan fetch without `_throwIfFailed` `0x8b631c`, strict `Map.from`
-list conversion, `plan.prices`-only reset provenance `0x6867a4`, and
+conversion of retained Map rows after non-Map list items are filtered,
+`plan.prices`-only reset provenance `0x6867a4`, and
 logout/profile gate alignment) were integrated and verified before `5e9c9d6`
 was pushed.
 
@@ -479,9 +481,10 @@ This document now records the current workdir
   continue through `_throwIfFailed` (`0x67ac6c`) and preserve their message.
 - `fetchPlans` does not call `_throwIfFailed` before reading `data`; a
   `{status: fail}` response reaches `套餐列表返回格式异常` as in AOT `0x8b631c`.
-- Plan, order, and ticket list mapping uses strict
-  `Map<String, dynamic>.from` conversion. Non-map list elements are not
-  silently filtered (AOT `LinkedHashMap.from` at `0x8b668c`, `0x90db00`,
+- Plan, order, and ticket list mapping first filters with `.whereType<Map>()`,
+  silently skipping non-Map list elements. Each retained Map is then converted
+  with strict `Map<String, dynamic>.from` semantics, so a Map with non-string
+  keys still fails (AOT `LinkedHashMap.from` at `0x8b668c`, `0x90db00`,
   `0x920608`).
 - Plan prices are period-keyed positive numeric values. The APK reads the
   seven root keys `month_price` through `onetime_price`, maps them to the
@@ -553,10 +556,11 @@ This document now records the current workdir
   reloads the cache and is otherwise swallowed; and a refreshed subscription
   uses full `isExpired` semantics, including no active plan. A valid,
   non-expired cache clears any stale overlay before `shouldRefresh` can return
-  early (`0x685c60..0x685cc8`). The APK's counterintuitive expired-cache split
-  is retained: a normal check proceeds to fetch immediately, while a forced
-  check first applies the non-forced `shouldRefresh()` result
-  (`0x685c1c..0x685c5c`).
+  early (`0x685c60..0x685cc8`). The expired-cache branch applies
+  `shouldRefresh()` only to normal checks: a fresh expired cache skips the
+  periodic/startup fetch, while a forced resume check fetches regardless of
+  cache age (`0x685c1c..0x685c5c`). This matches the original 1.0.15 source at
+  [`dickservice/dick-service@ecb31bf`](https://github.com/dickservice/dick-service/blob/ecb31bf9f09ee77ffc7033f5788d7a1cd6f538c2/lib/pages/dick_service_expiry_gate.dart#L84-L103).
 - Expiry-gate startup registers the initial check as a post-frame callback
   before creating the periodic timer (`0x973b50..0x973c60`). The timer duration
   object `Duration@c14d31` is `1,800,000,000µs` (30 minutes). Disposal removes
@@ -569,9 +573,14 @@ This document now records the current workdir
 - `validateStatus: (s) => s != null && s < 500` at `0x67b090` with false
   closure `0x67b754` is preserved globally, including the login request; the
   outer 401/422 mapping applies only when a DioException is actually thrown.
-- Tests cover signing, 32-character hex nonce, typed list unwrapping, strict
-  non-map rejection (`TypeError`), subscribe semantics, map-based gift
-  summary, plan visibility/root price keys,
+- The API client's AOT defaults are an 8-second connect timeout and a 25-second
+  receive timeout (`0x67b090`). `fetchSubscribeUrlFromAuthData` catches both
+  request and response-parsing failures and returns `null` (`0x67a64c`); its
+  caller decides how to present a missing URL. The focused API tests assert
+  these defaults, 4xx response parsing, and nullable failure behavior.
+- Tests cover signing, 32-character hex nonce, typed list unwrapping, filtering
+  non-Map list elements and rejecting retained Maps with non-string keys,
+  subscribe semantics, map-based gift summary, plan visibility/root price keys,
   checkout errors, login bodies/validation, and write bodies.
 
 ### Account and state
@@ -590,11 +599,13 @@ This document now records the current workdir
 - Traffic warning threshold is `< 0.1` (`0x88cbe4`/`0x88cc68`). Renewal
   uses a non-negative remaining duration with `inDays <= 3` (`0x88cd38`).
   Offline grace and core-stop behavior remain unverified.
-- Logout clears auth, alert, bootstrap, and expiry state. AOT also resolves
-  the subscription URL and iterates profiles via predicate `0x8b5298`/`0x67bb44`;
-  the fork resolves that URL and removes every profile whose URL exactly
-  matches it. The static bound marker remains the separate profile-creation and
-  account-bound predicate.
+- AOT logout clears auth, alert, and bootstrap state, resolves the subscription
+  URL, then removes profiles via the exact `0x8b5298`/`0x67bb44` predicate.
+  The fork also clears its expiry cache and expired lock on logout to prevent
+  one account's cached gate state carrying into another account; this is an
+  intentional extension, covered by the logout contract test. Profile removal
+  still matches the resolved URL exactly. The static bound marker remains the
+  separate profile-creation and account-bound predicate.
 
 ### Built-in script and navigation
 

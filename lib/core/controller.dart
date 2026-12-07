@@ -202,6 +202,21 @@ class CoreController {
     return _interface.asyncTestDelay(url, proxyName);
   }
 
+  Future<int> getDownloadSpeed(String url, String proxyName) =>
+      _interface.asyncTestDownloadSpeed(url, proxyName);
+
+  Future<Map<String, int>> getDownloadSpeedBatch({
+    required String url,
+    required List<String> proxyNames,
+    required int concurrency,
+    required String requestId,
+  }) => _interface.asyncTestDownloadSpeedBatch(
+    url: url,
+    proxyNames: proxyNames,
+    concurrency: concurrency,
+    requestId: requestId,
+  );
+
   Future<Map<String, dynamic>> getConfig(int id) async {
     final profilePath = await appPath.getProfilePath(id.toString());
     final data = Map<String, dynamic>.from(

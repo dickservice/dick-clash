@@ -13,6 +13,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated_web.dart';
+import 'script.dart';
 
 abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RustLibApiImplPlatform({
@@ -49,6 +50,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
   List<HotKeyFailure> dco_decode_list_hot_key_failure(dynamic raw);
 
   @protected
@@ -62,6 +69,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  List<ScriptTimer> dco_decode_list_script_timer(dynamic raw);
+
+  @protected
+  ScriptRuntimeEvent dco_decode_script_runtime_event(dynamic raw);
+
+  @protected
+  ScriptRuntimeStart dco_decode_script_runtime_start(dynamic raw);
+
+  @protected
+  ScriptTimer dco_decode_script_timer(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -101,6 +120,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
   List<HotKeyFailure> sse_decode_list_hot_key_failure(
     SseDeserializer deserializer,
   );
@@ -118,6 +143,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  List<ScriptTimer> sse_decode_list_script_timer(SseDeserializer deserializer);
+
+  @protected
+  ScriptRuntimeEvent sse_decode_script_runtime_event(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ScriptRuntimeStart sse_decode_script_runtime_start(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  ScriptTimer sse_decode_script_timer(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -168,6 +209,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_hot_key_failure(
     List<HotKeyFailure> self,
     SseSerializer serializer,
@@ -193,6 +240,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     Uint8List self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_list_script_timer(
+    List<ScriptTimer> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_script_runtime_event(
+    ScriptRuntimeEvent self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_script_runtime_start(
+    ScriptRuntimeStart self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_script_timer(ScriptTimer self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

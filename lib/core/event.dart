@@ -26,6 +26,8 @@ abstract mixin class CoreEventListener {
 
   void onDelay(Delay delay) {}
 
+  void onSpeed(Map<String, dynamic> speed) {}
+
   void onRequest(TrackerInfo connection) {}
 
   void onLoaded(String providerName) {}
@@ -53,6 +55,9 @@ class CoreEventManager {
               break;
             case CoreEventType.delay:
               listener.onDelay(Delay.fromJson(event.data));
+              break;
+            case CoreEventType.speed:
+              listener.onSpeed(Map<String, dynamic>.from(event.data as Map));
               break;
             case CoreEventType.request:
               listener.onRequest(TrackerInfo.fromJson(event.data));

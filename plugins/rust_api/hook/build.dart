@@ -27,13 +27,46 @@ Map<String, String> _bindgenEnvironment(BuildInput input) {
   if (compiler == null) {
     return const {};
   }
+  final targetTriple = switch (input.config.code.targetArchitecture) {
+    Architecture.arm => 'armv7-linux-androideabi',
+    Architecture.arm64 => 'aarch64-linux-android',
+    Architecture.ia32 => 'i686-linux-android',
+    Architecture.x64 => 'x86_64-linux-android',
+    _ => throw StateError(
+      'Unsupported Android bindgen architecture: '
+      '${input.config.code.targetArchitecture}',
+    ),
+  };
+  final targetSysrootTriple = targetTriple == 'armv7-linux-androideabi'
+      ? 'arm-linux-androideabi'
+      : targetTriple;
   final llvmRoot = File.fromUri(compiler).parent.parent;
   for (final name in const ['lib', 'lib64']) {
     final directory = Directory(
       '${llvmRoot.path}${Platform.pathSeparator}$name',
     );
     if (directory.existsSync() && directory.listSync().any(_isLibclang)) {
-      return {'LIBCLANG_PATH': directory.path};
+      final resourceDir = Process.runSync(compiler.toFilePath(), const [
+        '--print-resource-dir',
+      ]);
+      if (resourceDir.exitCode != 0) {
+        throw StateError(
+          'Could not determine the NDK Clang resource directory: '
+          '${resourceDir.stderr}',
+        );
+      }
+      final sysroot = Directory(
+        '${llvmRoot.path}${Platform.pathSeparator}sysroot',
+      );
+      return {
+        'LIBCLANG_PATH': directory.path,
+        'BINDGEN_EXTRA_CLANG_ARGS_${targetTriple.replaceAll('-', '_')}':
+            '--sysroot=${sysroot.path} '
+            '-I${sysroot.path}${Platform.pathSeparator}usr'
+            '${Platform.pathSeparator}include${Platform.pathSeparator}'
+            '$targetSysrootTriple '
+            '-resource-dir=${(resourceDir.stdout as String).trim()}',
+      };
     }
   }
   throw StateError(

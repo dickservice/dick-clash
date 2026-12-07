@@ -59,6 +59,81 @@ class _Adapter implements HttpClientAdapter {
 }
 
 void main() {
+  test('default transport settings preserve the AOT behavior', () {
+    final api = DickServiceApi();
+    addTearDown(api.dio.close);
+
+    expect(api.dio.options.connectTimeout, const Duration(seconds: 8));
+    expect(api.dio.options.receiveTimeout, const Duration(seconds: 25));
+    final validateStatus = api.dio.options.validateStatus;
+    expect(validateStatus(401), isTrue);
+    expect(validateStatus(499), isTrue);
+    expect(validateStatus(500), isFalse);
+    expect(validateStatus(null), isFalse);
+  });
+
+  test(
+    'subscription URL resolution returns null for request and parse errors',
+    () async {
+      final requestFailureAdapter = _Adapter(
+        statusCodes: {DickServiceApi.epGetSubscribe: 500},
+      );
+      final requestFailureDio = Dio(
+        BaseOptions(baseUrl: DickServiceApi.baseUrl),
+      )..httpClientAdapter = requestFailureAdapter;
+      final requestFailureApi = DickServiceApi(dio: requestFailureDio);
+      expect(
+        await requestFailureApi.fetchSubscribeUrlFromAuthData('fixture'),
+        isNull,
+      );
+      requestFailureDio.close();
+
+      final parseFailureAdapter = _Adapter(
+        rawResponses: {DickServiceApi.epGetSubscribe: 'verification page'},
+      );
+      final parseFailureDio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl))
+        ..httpClientAdapter = parseFailureAdapter;
+      final parseFailureApi = DickServiceApi(dio: parseFailureDio);
+      expect(
+        await parseFailureApi.fetchSubscribeUrlFromAuthData('fixture'),
+        isNull,
+      );
+      expect(await parseFailureApi.fetchSubscribeUrlFromAuthData(null), isNull);
+      expect(parseFailureAdapter.requests, hasLength(1));
+      parseFailureDio.close();
+    },
+  );
+
+  test(
+    '4xx API envelopes reach response parsing instead of Dio errors',
+    () async {
+      final adapter = _Adapter(
+        statusCodes: {DickServiceApi.epGetSubscribe: 401},
+        rawResponses: {
+          DickServiceApi.epGetSubscribe: {
+            'status': 'fail',
+            'message': 'authorization expired',
+          },
+        },
+      );
+      final api = DickServiceApi()..dio.httpClientAdapter = adapter;
+      addTearDown(api.dio.close);
+
+      await expectLater(
+        api.getSubscribe('fixture'),
+        throwsA(
+          predicate(
+            (error) =>
+                error is Exception &&
+                error is! DioException &&
+                error.toString().contains('authorization expired'),
+          ),
+        ),
+      );
+      expect(adapter.requests, hasLength(1));
+    },
+  );
+
   test('user info unwrap preserves the AOT map type boundary', () async {
     final dio = Dio(BaseOptions(baseUrl: DickServiceApi.baseUrl));
     addTearDown(dio.close);

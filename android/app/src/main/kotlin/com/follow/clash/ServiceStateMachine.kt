@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 enum class RunState {
@@ -43,8 +44,10 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     @Volatile
     private var sharedState = SharedState()
 
+    private data class PendingVpnPreparation(val token: Any, val cancel: () -> Unit)
+
     @Volatile
-    private var pendingVpnPreparation: (() -> Unit)? = null
+    private var pendingVpnPreparation: PendingVpnPreparation? = null
 
     val runState = mutableRunState.asStateFlow()
 
@@ -116,7 +119,11 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     fun requestStart(): Deferred<Boolean> {
         val request = createRequest(running = true)
         val result = CompletableDeferred<Boolean>()
-        val launchRequest: (Boolean) -> Unit = { shouldStart ->
+        val notificationResultClaimed = AtomicBoolean(false)
+        val launchRequest: (Boolean) -> Unit = launchRequest@{ shouldStart ->
+            if (!notificationResultClaimed.compareAndSet(false, true)) {
+                return@launchRequest
+            }
             if (!shouldStart) {
                 fail(request)
                 result.complete(false)
@@ -136,7 +143,15 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         }
         val app = host.app()
         if (app != null) {
-            app.requestNotificationPermission(launchRequest)
+            try {
+                app.requestNotificationPermission(launchRequest)
+            } catch (error: Exception) {
+                if (notificationResultClaimed.compareAndSet(false, true)) {
+                    fail(request)
+                    result.complete(false)
+                    host.log("Unable to request notification permission: $error")
+                }
+            }
         } else {
             launchRequest(true)
         }
@@ -241,7 +256,11 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
             if (!isCurrent(request)) {
                 return@transition false
             }
-            if (runTimeMillis != 0L && host.isVpnServiceActive() == options.enable) {
+            val vpnServiceActive = host.isVpnServiceActive()
+            if (!isCurrent(request)) {
+                return@transition false
+            }
+            if (runTimeMillis != 0L && vpnServiceActive == options.enable) {
                 mutableRunState.value = RunState.STARTED
                 return@transition true
             }
@@ -287,18 +306,35 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         val app = host.app()
             ?: return !options.enable || host.isVpnPermissionGranted()
         return suspendCancellableCoroutine { continuation ->
-            val callback: (Boolean) -> Unit = { granted ->
-                pendingVpnPreparation = null
+            val token = Any()
+            val resultClaimed = AtomicBoolean(false)
+            val callback: (Boolean) -> Unit = callback@{ granted ->
+                if (!resultClaimed.compareAndSet(false, true)) {
+                    return@callback
+                }
+                if (pendingVpnPreparation?.token === token) {
+                    pendingVpnPreparation = null
+                }
                 if (continuation.isActive) {
                     continuation.resume(granted)
                 }
             }
-            pendingVpnPreparation = {
-                app.cancelVpnPreparation(callback)
-                callback(false)
+            pendingVpnPreparation = PendingVpnPreparation(token) {
+                if (pendingVpnPreparation?.token === token) {
+                    pendingVpnPreparation = null
+                }
+                try {
+                    app.cancelVpnPreparation(callback)
+                } finally {
+                    // A bridge may throw while detaching. Still settle the suspended
+                    // preparation so it cannot retain the start lock indefinitely.
+                    callback(false)
+                }
             }
             continuation.invokeOnCancellation {
-                pendingVpnPreparation = null
+                if (pendingVpnPreparation?.token === token) {
+                    pendingVpnPreparation = null
+                }
                 app.cancelVpnPreparation(callback)
             }
             app.prepareVpn(options.enable, callback)
@@ -306,9 +342,11 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     }
 
     private fun abandonVpnPreparation() {
-        val abandon = pendingVpnPreparation ?: return
-        pendingVpnPreparation = null
-        abandon()
+        val pending = pendingVpnPreparation ?: return
+        if (pendingVpnPreparation?.token === pending.token) {
+            pendingVpnPreparation = null
+        }
+        pending.cancel()
     }
 
     private fun createRequest(running: Boolean): RunRequest = arbiter.request(running)

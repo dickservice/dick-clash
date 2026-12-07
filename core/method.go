@@ -208,6 +208,18 @@ var methodHandlers = map[CoreMethod]methodHandler{
 			response.success(handleTestDelay(params))
 		})
 	}),
+	asyncTestDownloadSpeedMethod: withArguments(func(params *TestDownloadSpeedParams, response MethodResponse) {
+		safeGo(response, func() { response.success(testDownloadSpeed(params.ProxyName, params.TestUrl, params.Timeout)) })
+	}),
+	asyncTestDownloadSpeedBatchMethod: withArguments(func(params *TestDownloadSpeedBatchParams, response MethodResponse) {
+		safeGo(response, func() {
+			results := handleTestDownloadSpeedBatch(params, func(speed *DownloadSpeed) {
+				sendMessage(Message{Type: SpeedMessage, Data: speed})
+			})
+			response.success(results)
+		})
+	}),
+
 	getConnectionsMethod: withoutArguments(func(response MethodResponse) {
 		response.success(handleGetConnections())
 	}),

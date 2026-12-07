@@ -193,7 +193,7 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
               ? '账号状态校验异常，请联网重新登录或续费后再使用'
               : '您的套餐已到期，请续费以继续使用',
         );
-        if (force && !cache.shouldRefresh()) return;
+        if (!force && !cache.shouldRefresh()) return;
       } else {
         if (mounted && (_message != null || force)) {
           _clearExpired();
@@ -201,6 +201,13 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
         if (!cache.shouldRefresh(force: force)) return;
       }
       final subscribe = await _api.fetchSubscribe(auth);
+      if (prefs.getString(kDickServiceAuthDataKey) != auth) {
+        if ((prefs.getString(kDickServiceAuthDataKey) ?? '').isEmpty) {
+          await store.clearSubscribeCache();
+          _clearExpired();
+        }
+        return;
+      }
       await store.saveSubscribe(
         DickServiceSubscribeCompat(
           planName: subscribe.planName,
@@ -217,6 +224,11 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
     } catch (_) {
       final prefs = await preferences.sharedPreferencesCompleter.future;
       if (prefs == null) return;
+      if ((prefs.getString(kDickServiceAuthDataKey) ?? '').isEmpty) {
+        await DickServiceExpiryCacheStore(prefs).clearSubscribeCache();
+        _clearExpired();
+        return;
+      }
       final cache = await DickServiceExpiryCacheStore(prefs).load();
       if (cache.isExpired && mounted) {
         _showExpired(

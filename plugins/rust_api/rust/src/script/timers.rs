@@ -145,7 +145,10 @@ impl Timers {
                     .get_mut(&index)
                     .filter(|callback| matches!(callback.state, State::Registered))
                     .ok_or_else(|| {
-                        Exception::throw_type(&ctx, "SetTimeout callback is absent or already routed")
+                        Exception::throw_type(
+                            &ctx,
+                            "SetTimeout callback is absent or already routed",
+                        )
                     })?;
                 callback.state = State::Failed;
             }
@@ -287,7 +290,10 @@ impl Timers {
             .eval("(callback => callback.call())")
             .catch(ctx)
             .map_err(describe)?;
-        invoke.call::<_, Value>((value,)).catch(ctx).map_err(describe)?;
+        invoke
+            .call::<_, Value>((value,))
+            .catch(ctx)
+            .map_err(describe)?;
         Ok(())
     }
 
@@ -343,12 +349,11 @@ fn delay_ms(ctx: &Ctx<'_>, value: &Value<'_>) -> rquickjs::Result<u64> {
     let delay = value
         .as_number()
         .filter(|delay| delay.is_finite() && delay.fract() == 0.0)
-        .ok_or_else(|| Exception::throw_type(ctx, "SetTimeout timeout must decode as an integer"))?;
+        .ok_or_else(|| {
+            Exception::throw_type(ctx, "SetTimeout timeout must decode as an integer")
+        })?;
     if delay < 0.0 {
-        return Err(Exception::throw_range(
-            ctx,
-            "negative timer delays require an explicit host policy",
-        ));
+        return Ok(0);
     }
     if delay > MAX_SAFE_INTEGER {
         return Err(Exception::throw_range(
@@ -357,4 +362,221 @@ fn delay_ms(ctx: &Ctx<'_>, value: &Value<'_>) -> rquickjs::Result<u64> {
         ));
     }
     Ok(delay as u64)
+}
+
+#[cfg(test)]
+mod delay_tests {
+    use super::{delay_ms, Timers, MAX_TIMERS};
+    use rquickjs::{Context, Runtime, Value};
+
+    fn parse_delay(source: &str) -> Result<u64, String> {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            let value: Value = ctx.eval(source).unwrap();
+            delay_ms(&ctx, &value).map_err(|error| error.to_string())
+        })
+    }
+
+    #[test]
+    fn host_delay_parser_edges_are_explicit() {
+        assert_eq!(parse_delay("undefined").unwrap(), 0);
+        assert_eq!(parse_delay("null").unwrap(), 0);
+        assert_eq!(parse_delay("-1").unwrap(), 0);
+        assert_eq!(parse_delay("0").unwrap(), 0);
+        assert_eq!(parse_delay("9007199254740991").unwrap(), 9_007_199_254_740_991);
+        assert!(parse_delay("9007199254740992").is_err());
+        assert!(parse_delay("1.5").is_err());
+        assert!(parse_delay("'1'").is_err());
+        assert!(parse_delay("NaN").is_err());
+        assert!(parse_delay("Infinity").is_err());
+    }
+
+    #[test]
+    fn timer_cancellation_is_scoped_and_idempotent() {
+        let first_runtime = Runtime::new().unwrap();
+        let first_context = Context::full(&first_runtime).unwrap();
+        let first_timers = first_context.with(|ctx| Timers::install(&ctx, 0).unwrap());
+        first_context.with(|ctx| {
+            let _: Value = ctx.eval("setTimeout(() => {}, 10)").unwrap();
+        });
+        let first_request = first_timers.take_requests(1).pop().unwrap();
+        assert_eq!(first_timers.retained(), 1);
+        assert!(first_timers.cancel(&first_request.id).unwrap());
+        assert!(!first_timers.cancel(&first_request.id).unwrap());
+        assert!(first_timers.take_requests(1).is_empty());
+        assert!(!first_timers
+            .queue_event(&first_request.id, first_request.deadline_ms)
+            .unwrap());
+        assert_eq!(first_timers.retained(), 0);
+
+        let second_runtime = Runtime::new().unwrap();
+        let second_context = Context::full(&second_runtime).unwrap();
+        let second_timers = second_context.with(|ctx| Timers::install(&ctx, 0).unwrap());
+        assert!(second_timers.cancel(&first_request.id).is_err());
+        assert_eq!(second_timers.retained(), 0);
+    }
+
+    #[test]
+    fn cancellation_after_event_queueing_prevents_callback_delivery() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let timers = context.with(|ctx| Timers::install(&ctx, 0).unwrap());
+        context.with(|ctx| {
+            let _: Value = ctx.eval("setTimeout(() => {}, 3)").unwrap();
+        });
+        let request = timers.take_requests(1).pop().unwrap();
+
+        assert!(timers.queue_event(&request.id, request.deadline_ms).unwrap());
+        assert!(timers.ready());
+        assert_eq!(timers.retained(), 1);
+        assert!(timers.cancel(&request.id).unwrap());
+        assert!(!timers.ready());
+        assert_eq!(timers.retained(), 0);
+        assert!(timers.next_event().is_none());
+        assert!(!timers.cancel(&request.id).unwrap());
+    }
+
+    #[test]
+    fn bounded_request_drain_preserves_pending_timer_order_and_deadlines() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let timers = context.with(|ctx| Timers::install(&ctx, 100).unwrap());
+        context.with(|ctx| {
+            let _: Value = ctx.eval("setTimeout(() => {}, 7); setTimeout(() => {}, 19)").unwrap();
+        });
+
+        let first = timers.take_requests(1);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].channel, "SetTimeout");
+        assert_eq!(first[0].id.index(), "0");
+        assert_eq!(first[0].timeout_ms, 7);
+        assert_eq!(first[0].deadline_ms, 107);
+
+        let second = timers.take_requests(1);
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].id.index(), "1");
+        assert_eq!(second[0].timeout_ms, 19);
+        assert_eq!(second[0].deadline_ms, 119);
+        assert!(timers.take_requests(1).is_empty());
+        assert_eq!(timers.retained(), 2);
+    }
+
+    #[test]
+    fn due_events_are_drained_in_delivery_order_not_registration_order() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let timers = context.with(|ctx| Timers::install(&ctx, 0).unwrap());
+        context.with(|ctx| {
+            let _: Value = ctx.eval("setTimeout(() => {}, 5); setTimeout(() => {}, 10)").unwrap();
+        });
+        let requests = timers.take_requests(2);
+        assert_eq!(requests.len(), 2);
+
+        assert!(timers.queue_event(&requests[1].id, 10).unwrap());
+        assert!(timers.queue_event(&requests[0].id, 10).unwrap());
+        assert!(timers.ready());
+        let (first_id, _) = timers.next_event().unwrap();
+        assert_eq!(first_id.index(), requests[1].id.index());
+        timers.retire(&first_id, true);
+        let (second_id, _) = timers.next_event().unwrap();
+        assert_eq!(second_id.index(), requests[0].id.index());
+        timers.retire(&second_id, true);
+        assert!(!timers.ready());
+        assert_eq!(timers.retained(), 0);
+    }
+
+    #[test]
+    fn early_timer_event_is_rejected_without_consuming_pending_request() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let timers = context.with(|ctx| Timers::install(&ctx, 100).unwrap());
+        context.with(|ctx| {
+            let _: Value = ctx.eval("setTimeout(() => {}, 8)").unwrap();
+        });
+        let request = timers.take_requests(1).pop().unwrap();
+
+        assert_eq!(request.deadline_ms, 108);
+        assert!(timers
+            .queue_event(&request.id, 107)
+            .unwrap_err()
+            .contains("before its millisecond deadline"));
+        assert!(timers.ready() == false);
+        assert_eq!(timers.retained(), 1);
+        assert!(timers.queue_event(&request.id, 108).unwrap());
+        let (id, callback) = timers.next_event().unwrap();
+        assert_eq!(id.index(), request.id.index());
+        assert!(context.with(|ctx| Timers::invoke(&ctx, callback)).is_ok());
+        timers.retire(&id, true);
+        assert_eq!(timers.retained(), 0);
+    }
+
+    #[test]
+    fn failed_callback_roots_are_released_only_by_bounded_cleanup() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let timers = context.with(|ctx| Timers::install(&ctx, 0).unwrap());
+        context.with(|ctx| {
+            let _: Value = ctx.eval("setTimeout(() => { throw new Error('boom') }, 0)").unwrap();
+        });
+        let request = timers.take_requests(1).pop().unwrap();
+        assert!(timers.queue_event(&request.id, 0).unwrap());
+        let (id, callback) = timers.next_event().unwrap();
+        assert!(context.with(|ctx| Timers::invoke(&ctx, callback)).is_err());
+
+        // Invocation failure marks the callback failed, but does not delete it in a finally path.
+        timers.retire(&id, false);
+        assert_eq!(timers.retained(), 1);
+        assert_eq!(timers.release_failed(0), 0);
+        assert_eq!(timers.retained(), 1);
+        assert_eq!(timers.release_failed(1), 1);
+        assert_eq!(timers.retained(), 0);
+    }
+
+    #[test]
+    fn deadline_overflow_does_not_enqueue_request_and_failed_root_is_reclaimable() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let timers = context.with(|ctx| Timers::install(&ctx, u64::MAX - 5).unwrap());
+
+        // The delay itself is representable, but adding it near u64::MAX overflows.
+        context.with(|ctx| {
+            let _: Value = ctx
+                .eval("globalThis.console = {error: () => {}}; setTimeout(() => {}, 9007199254740991)")
+                .unwrap();
+        });
+
+        assert!(timers.take_requests(1).is_empty());
+        assert_eq!(timers.retained(), 1);
+        assert_eq!(timers.release_failed(1), 1);
+        assert_eq!(timers.retained(), 0);
+    }
+
+    #[test]
+    fn timer_capacity_rejects_excess_registration_and_next_id_does_not_reuse_a_cancelled_id() {
+        let runtime = Runtime::new().unwrap();
+        let context = Context::full(&runtime).unwrap();
+        let timers = context.with(|ctx| Timers::install(&ctx, 0).unwrap());
+        context.with(|ctx| {
+            let _: Value = ctx
+                .eval("globalThis.console = {error: () => {}}; for (let i = 0; i < 4097; i++) setTimeout(() => {}, 0)")
+                .unwrap();
+        });
+
+        assert_eq!(timers.retained(), MAX_TIMERS);
+        let requests = timers.take_requests(MAX_TIMERS + 1);
+        assert_eq!(requests.len(), MAX_TIMERS);
+        assert_eq!(requests.first().unwrap().id.index(), "0");
+        assert_eq!(requests.last().unwrap().id.index(), "4095");
+        assert!(timers.take_requests(1).is_empty());
+
+        assert!(timers.cancel(&requests[123].id).unwrap());
+        context.with(|ctx| {
+            let _: Value = ctx.eval("setTimeout(() => {}, 0)").unwrap();
+        });
+        let replacement = timers.take_requests(1);
+        assert_eq!(replacement.len(), 1);
+        assert_eq!(replacement[0].id.index(), "4096");
+        assert_eq!(timers.retained(), MAX_TIMERS);
+    }
 }

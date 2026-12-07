@@ -175,6 +175,7 @@ Map<String, dynamic> _$CoreEventToJson(_CoreEvent instance) =>
 const _$CoreEventTypeEnumMap = {
   CoreEventType.log: 'log',
   CoreEventType.delay: 'delay',
+  CoreEventType.speed: 'speed',
   CoreEventType.request: 'request',
   CoreEventType.loaded: 'loaded',
   CoreEventType.crash: 'crash',

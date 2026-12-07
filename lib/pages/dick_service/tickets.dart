@@ -212,7 +212,7 @@ class _CreateTicketSheet extends StatefulWidget {
 class _CreateTicketSheetState extends State<_CreateTicketSheet> {
   final _subject = TextEditingController();
   final _message = TextEditingController();
-  int _level = 1;
+  int _level = 0;
   bool _busy = false;
   String? _error;
 

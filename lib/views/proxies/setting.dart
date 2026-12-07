@@ -4,6 +4,7 @@ import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'proxy_speed_test.dart';
 
 class ProxiesSetting extends StatelessWidget {
   const ProxiesSetting({super.key});
@@ -258,6 +259,7 @@ class ProxiesSetting extends StatelessWidget {
         children: [
           ..._buildStyleSetting(context),
           ..._buildSortSetting(context),
+          const _DownloadConcurrencySetting(),
           ..._buildLayoutSetting(context),
           ..._buildSizeSetting(context),
           Consumer(
@@ -282,4 +284,42 @@ class ProxiesSetting extends StatelessWidget {
       ),
     );
   }
+}
+
+class _DownloadConcurrencySetting extends StatefulWidget {
+  const _DownloadConcurrencySetting();
+  @override
+  State<_DownloadConcurrencySetting> createState() =>
+      _DownloadConcurrencySettingState();
+}
+
+class _DownloadConcurrencySettingState
+    extends State<_DownloadConcurrencySetting> {
+  int? _value;
+  @override
+  void initState() {
+    super.initState();
+    getDownloadTestConcurrency().then((value) {
+      if (mounted) setState(() => _value = value);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    title: Text(context.appLocalizations.downloadTestConcurrency),
+    trailing: DropdownButton<int>(
+      value: _value,
+      items: [
+        for (var i = 1; i <= maxDownloadTestConcurrency; i++)
+          DropdownMenuItem(value: i, child: Text('$i')),
+      ],
+      onChanged: _value == null
+          ? null
+          : (value) async {
+              if (value == null) return;
+              await setDownloadTestConcurrency(value);
+              if (mounted) setState(() => _value = value);
+            },
+    ),
+  );
 }

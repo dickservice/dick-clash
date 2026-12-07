@@ -1,6 +1,6 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/state.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/views/proxies/list.dart';
 import 'package:fl_clash/views/proxies/providers.dart';
@@ -8,6 +8,7 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'proxy_speed_test.dart';
 import 'setting.dart';
 import 'tab.dart';
 
@@ -22,10 +23,43 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   final GlobalKey<ProxiesTabViewState> _proxiesTabKey = GlobalKey();
   bool _hasProviders = false;
   bool _isTab = false;
+  bool _autoSelecting = false;
 
   List<Widget> _buildActions(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     return [
+      ListenableBuilder(
+        listenable: ref.watch(proxySpeedStoreProvider),
+        builder: (context, _) {
+          final store = ref.read(proxySpeedStoreProvider);
+          return IconButton(
+            tooltip: appLocalizations.batchDownloadSpeedTest,
+            icon: store.batchTesting
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.speed),
+            onPressed: store.batchTesting
+                ? null
+                : () {
+                    final proxies = _isTab
+                        ? (_proxiesTabKey.currentState?.currentGroup?.all ??
+                              const <Proxy>[])
+                        : ref
+                              .read(
+                                filterGroupsStateProvider(
+                                  ref.read(queryProvider(QueryTag.proxies)),
+                                ),
+                              )
+                              .value
+                              .expand((group) => group.all);
+                    store.testBatch(downloadTestTargets(ref, proxies));
+                  },
+          );
+        },
+      ),
       if (_isTab)
         IconButton(
           tooltip: context.appLocalizations.scrollToSelected,
@@ -47,6 +81,23 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
         },
         popupBuilder: (_) => CommonPopupMenu(
           items: [
+            if (_isTab)
+              CommonPopupMenuItem(
+                icon: Icons.auto_awesome,
+                label: appLocalizations.autoSelectSpeedLatency,
+                onPressed: _autoSelecting
+                    ? null
+                    : () async {
+                        final group = _proxiesTabKey.currentState?.currentGroup;
+                        if (group == null || !canAutoSelectProxy(group)) return;
+                        setState(() => _autoSelecting = true);
+                        try {
+                          await autoSelectProxy(ref, group);
+                        } finally {
+                          if (mounted) setState(() => _autoSelecting = false);
+                        }
+                      },
+              ),
             CommonPopupMenuItem(
               icon: Icons.tune,
               label: appLocalizations.settings,

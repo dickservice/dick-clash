@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'proxy_speed_test.dart';
 import 'dart:math';
 
 import 'package:fl_clash/common/common.dart';
@@ -413,16 +415,39 @@ class _ListHeaderState extends ConsumerState<ListHeader> {
                 ],
               ),
             ),
-            _GroupActions(
-              isExpand: isExpand,
-              groupType: groupType,
-              onScrollToSelected: () {
-                widget.onScrollToSelected(groupName);
-              },
-              onDelayTest: _delayTest,
-              onToggle: () {
-                _handleChange(groupName);
-              },
+            ListenableBuilder(
+              listenable: ref.watch(proxySpeedStoreProvider),
+              builder: (context, _) => _GroupActions(
+                onDownloadTest: ref.read(proxySpeedStoreProvider).batchTesting
+                    ? null
+                    : () {
+                        ref
+                            .read(proxySpeedStoreProvider)
+                            .testBatch(
+                              downloadTestTargets(ref, widget.group.all),
+                            );
+                      },
+                onAutoSelect: canAutoSelectProxy(widget.group)
+                    ? () async {
+                        if (isLock) return;
+                        isLock = true;
+                        try {
+                          await autoSelectProxy(ref, widget.group);
+                        } finally {
+                          isLock = false;
+                        }
+                      }
+                    : null,
+                isExpand: isExpand,
+                groupType: groupType,
+                onScrollToSelected: () {
+                  widget.onScrollToSelected(groupName);
+                },
+                onDelayTest: _delayTest,
+                onToggle: () {
+                  _handleChange(groupName);
+                },
+              ),
             ),
           ],
         ),
@@ -534,6 +559,8 @@ class _GroupActions extends StatelessWidget {
     required this.onScrollToSelected,
     required this.onDelayTest,
     required this.onToggle,
+    required this.onDownloadTest,
+    required this.onAutoSelect,
   });
 
   static const _shrinkWrap = ButtonStyle(
@@ -545,6 +572,8 @@ class _GroupActions extends StatelessWidget {
   final VoidCallback onScrollToSelected;
   final VoidCallback onDelayTest;
   final VoidCallback onToggle;
+  final VoidCallback? onDownloadTest;
+  final VoidCallback? onAutoSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -570,6 +599,25 @@ class _GroupActions extends StatelessWidget {
             style: _shrinkWrap,
             icon: const Icon(Icons.network_ping),
           ),
+          IconButton(
+            tooltip: context.appLocalizations.batchDownloadSpeedTest,
+            onPressed: onDownloadTest,
+            icon: const Icon(Icons.download),
+            iconSize: 20,
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.all(2),
+            style: _shrinkWrap,
+          ),
+          if (onAutoSelect != null)
+            IconButton(
+              tooltip: context.appLocalizations.autoSelectSpeedLatency,
+              onPressed: onAutoSelect,
+              icon: const Icon(Icons.auto_awesome),
+              iconSize: 20,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.all(2),
+              style: _shrinkWrap,
+            ),
           const SizedBox(width: 6),
         ] else ...[
           Text(groupType, style: context.textTheme.labelMedium?.toLight),

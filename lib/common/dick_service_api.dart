@@ -43,8 +43,9 @@ class DickServiceApi {
             BaseOptions(
               baseUrl: baseUrl,
               headers: {'User-Agent': userAgent},
-              connectTimeout: const Duration(seconds: 10),
-              receiveTimeout: const Duration(seconds: 15),
+              connectTimeout: const Duration(seconds: 8),
+              receiveTimeout: const Duration(seconds: 25),
+              validateStatus: (status) => status != null && status < 500,
             ),
           ) {
     this.dio.interceptors.add(_ClientSignatureInterceptor());
@@ -106,11 +107,15 @@ class DickServiceApi {
   }
 
   /// GET /api/v1/user/getSubscribe then unwrap+findUrl (AOT fetchSubscribeUrlFromAuthData)
-  Future<String?> fetchSubscribeUrlFromAuthData(String token) async {
-    if (token.isEmpty) return null;
-    final m = await getSubscribe(token);
-    final data = _unwrap(m);
-    return _findUrl(data);
+  Future<String?> fetchSubscribeUrlFromAuthData(String? token) async {
+    if (token == null || token.isEmpty) return null;
+    try {
+      final m = await getSubscribe(token);
+      final data = _unwrap(m);
+      return _findUrl(data);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<AuthSession> login(String email, String password) async {

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_expiry_cache.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
@@ -196,13 +198,13 @@ void main() {
     },
   );
 
-  testWidgets('fresh expired cache skips forced but not periodic refresh', (
+  testWidgets('fresh expired cache skips normal but not forced refresh', (
     tester,
   ) async {
     await cache(active: false);
     api.error = Exception('fixture-offline');
     await mount(tester);
-    expect(api.calls, 1);
+    expect(api.calls, 0);
     expect(find.text('您的套餐已到期，请续费以继续使用'), findsOneWidget);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
@@ -212,13 +214,56 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(api.calls, 1);
+    expect(find.text('您的套餐已到期，请续费以继续使用'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
-    await tester.pump(const Duration(minutes: 30));
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 30));
-    });
-    await tester.pumpAndSettle();
-    expect(api.calls, 2);
+  testWidgets('stale expired cache refreshes during a normal check', (
+    tester,
+  ) async {
+    await cache(active: false);
+    final expiredAt = prefs.getInt(
+      DickServiceExpiryCacheStore.kCachedExpiredAt,
+    )!;
+    final hasActivePlan = prefs.getBool(
+      DickServiceExpiryCacheStore.kCachedHasActivePlan,
+    )!;
+    final planName = prefs.getString(
+      DickServiceExpiryCacheStore.kCachedPlanName,
+    )!;
+    final lastSyncAt = DateTime.now()
+        .subtract(const Duration(days: 2))
+        .millisecondsSinceEpoch;
+    final lastLocalCheckAt = prefs.getInt(
+      DickServiceExpiryCacheStore.kLastLocalCheckAt,
+    )!;
+    await prefs.setInt(
+      DickServiceExpiryCacheStore.kLastSubscribeSyncAt,
+      lastSyncAt,
+    );
+    final signature = sha256
+        .convert(
+          utf8.encode(
+            jsonEncode({
+              'v': DickServiceExpiryCacheStore.kCacheVersion,
+              'expired_at': expiredAt,
+              'has_active_plan': hasActivePlan,
+              'plan_name': planName,
+              'last_sync_at': lastSyncAt,
+              'last_local_check_at': lastLocalCheckAt,
+              'client': DickServiceExpiryCacheStore.kCacheVersion,
+            }),
+          ),
+        )
+        .toString();
+    await prefs.setString(
+      DickServiceExpiryCacheStore.kSubscribeCacheSignature,
+      signature,
+    );
+    api.error = Exception('fixture-offline');
+    await mount(tester);
+    expect(api.calls, 1);
     expect(find.text('您的套餐已到期，请续费以继续使用'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

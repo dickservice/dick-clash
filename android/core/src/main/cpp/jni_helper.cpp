@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <pthread.h>
 
 static JavaVM *global_vm;
@@ -87,7 +88,7 @@ char *jni_get_string(JNIEnv *env, jstring str) {
         env->DeleteLocalRef(array);
         return empty_string();
     }
-    const auto content = static_cast<char *>(malloc(length + 1));
+    const auto content = static_cast<char *>(malloc(static_cast<size_t>(length) + 1));
     if (content == nullptr) {
         env->DeleteLocalRef(array);
         return empty_string();
@@ -107,7 +108,13 @@ jstring jni_new_string(JNIEnv *env, const char *str) {
     if (str == nullptr) {
         str = "";
     }
-    const auto length = static_cast<int>(strlen(str));
+    const auto byte_length = strlen(str);
+    // JNI array lengths are signed jsize values; never narrow a larger
+    // C-string length into a negative or truncated allocation/copy length.
+    if (byte_length > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+        return nullptr;
+    }
+    const auto length = static_cast<jsize>(byte_length);
     const auto array = env->NewByteArray(length);
     if (array == nullptr || env->ExceptionCheck() == JNI_TRUE) {
         if (array != nullptr) {
@@ -136,7 +143,11 @@ void jni_attach_thread(scoped_jni *jni) {
         jni->require_release = 0;
         return;
     }
+#if defined(__ANDROID__)
+    if (global_vm->AttachCurrentThreadAsDaemon(&jni->env, nullptr) != JNI_OK) {
+#else
     if (global_vm->AttachCurrentThreadAsDaemon(reinterpret_cast<void **>(&jni->env), nullptr) != JNI_OK) {
+#endif
         abort();
     }
     if (detach_key_ready && pthread_setspecific(detach_key, jni->env) == 0) {

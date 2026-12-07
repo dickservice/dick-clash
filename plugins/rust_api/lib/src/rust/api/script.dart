@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../frb_generated.dart';
+import '../script.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// Runs `main(config)` from a profile override script and returns the JSON the
@@ -15,3 +16,27 @@ Future<String> evaluateScript({
   script: script,
   config: config,
 );
+
+/// Creates an owner-thread script runtime and evaluates its initial source.
+Future<ScriptRuntimeStart> createOwnedScriptRuntime({
+  required String script,
+  required String config,
+}) => RustLib.instance.api.crateApiScriptCreateOwnedScriptRuntime(
+  script: script,
+  config: config,
+);
+
+/// Delivers a fired host timer to the runtime that registered it.
+Future<ScriptRuntimeEvent> fireOwnedScriptTimer({
+  required String handle,
+  required String timerIndex,
+}) => RustLib.instance.api.crateApiScriptFireOwnedScriptTimer(
+  handle: handle,
+  timerIndex: timerIndex,
+);
+
+/// Disposes a runtime and releases its JS roots before returning.
+Future<void> disposeOwnedScriptRuntime({required String handle}) => RustLib
+    .instance
+    .api
+    .crateApiScriptDisposeOwnedScriptRuntime(handle: handle);

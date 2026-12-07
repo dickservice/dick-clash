@@ -617,5 +617,10 @@
   "authorize": "Authorize",
   "installedAppsPermissionRequired": "App list permission required",
   "installedAppsPermissionDesc": "This system hides the installed app list until the permission is granted. Authorize it to configure the per-app proxy.",
-  "installedAppsPermissionDeniedMessage": "The app list permission was denied, so installed apps cannot be listed. Please grant it manually in system settings."
+  "installedAppsPermissionDeniedMessage": "The app list permission was denied, so installed apps cannot be listed. Please grant it manually in system settings.",
+  "downloadSpeedTest": "Download speed test",
+  "batchDownloadSpeedTest": "Batch download speed test",
+  "downloadTestConcurrency": "Download test concurrency",
+  "downloadTestFailed": "Download failed",
+  "autoSelectSpeedLatency": "Auto-select (speed + latency)"
 }

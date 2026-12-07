@@ -63,6 +63,28 @@ type TestDelayParams struct {
 	Timeout   int64  `json:"timeout"`
 }
 
+type TestDownloadSpeedParams struct {
+	ProxyName string `json:"proxy-name"`
+	TestUrl   string `json:"test-url"`
+	Timeout   int64  `json:"timeout"`
+}
+
+type TestDownloadSpeedBatchParams struct {
+	ProxyNames  []string `json:"proxy-names"`
+	TestUrl     string   `json:"test-url"`
+	Timeout     int64    `json:"timeout"`
+	Concurrency int      `json:"concurrency"`
+	RequestID   string   `json:"request-id,omitempty"`
+}
+
+type DownloadSpeed struct {
+	Url             string `json:"url"`
+	Name            string `json:"name"`
+	Value           int64  `json:"value"`
+	DownloadedBytes int64  `json:"downloaded-bytes"`
+	RequestID       string `json:"request-id,omitempty"`
+}
+
 type Traffic struct {
 	Up   int64 `json:"up"`
 	Down int64 `json:"down"`
@@ -84,38 +106,40 @@ type ProxiesData struct {
 }
 
 const (
-	messageMethod                  CoreMethod = "message"
-	initClashMethod                CoreMethod = "initClash"
-	getIsInitMethod                CoreMethod = "getIsInit"
-	forceGcMethod                  CoreMethod = "forceGc"
-	shutdownMethod                 CoreMethod = "shutdown"
-	validateConfigMethod           CoreMethod = "validateConfig"
-	updateConfigMethod             CoreMethod = "updateConfig"
-	getProxiesMethod               CoreMethod = "getProxies"
-	changeProxyMethod              CoreMethod = "changeProxy"
-	getTrafficMethod               CoreMethod = "getTraffic"
-	getTotalTrafficMethod          CoreMethod = "getTotalTraffic"
-	resetTrafficMethod             CoreMethod = "resetTraffic"
-	asyncTestDelayMethod           CoreMethod = "asyncTestDelay"
-	getConnectionsMethod           CoreMethod = "getConnections"
-	closeConnectionsMethod         CoreMethod = "closeConnections"
-	resetConnectionsMethod         CoreMethod = "resetConnections"
-	closeConnectionMethod          CoreMethod = "closeConnection"
-	getExternalProvidersMethod     CoreMethod = "getExternalProviders"
-	getExternalProviderMethod      CoreMethod = "getExternalProvider"
-	getMemoryMethod                CoreMethod = "getMemory"
-	updateGeoDataMethod            CoreMethod = "updateGeoData"
-	updateExternalProviderMethod   CoreMethod = "updateExternalProvider"
-	sideLoadExternalProviderMethod CoreMethod = "sideLoadExternalProvider"
-	startLogMethod                 CoreMethod = "startLog"
-	stopLogMethod                  CoreMethod = "stopLog"
-	startListenerMethod            CoreMethod = "startListener"
-	stopListenerMethod             CoreMethod = "stopListener"
-	updateDnsMethod                CoreMethod = "updateDns"
-	crashMethod                    CoreMethod = "crash"
-	setupConfigMethod              CoreMethod = "setupConfig"
-	getConfigMethod                CoreMethod = "getConfig"
-	clearEffectMethod              CoreMethod = "clearEffect"
+	messageMethod                     CoreMethod = "message"
+	initClashMethod                   CoreMethod = "initClash"
+	getIsInitMethod                   CoreMethod = "getIsInit"
+	forceGcMethod                     CoreMethod = "forceGc"
+	shutdownMethod                    CoreMethod = "shutdown"
+	validateConfigMethod              CoreMethod = "validateConfig"
+	updateConfigMethod                CoreMethod = "updateConfig"
+	getProxiesMethod                  CoreMethod = "getProxies"
+	changeProxyMethod                 CoreMethod = "changeProxy"
+	getTrafficMethod                  CoreMethod = "getTraffic"
+	getTotalTrafficMethod             CoreMethod = "getTotalTraffic"
+	resetTrafficMethod                CoreMethod = "resetTraffic"
+	asyncTestDelayMethod              CoreMethod = "asyncTestDelay"
+	asyncTestDownloadSpeedMethod      CoreMethod = "asyncTestDownloadSpeed"
+	asyncTestDownloadSpeedBatchMethod CoreMethod = "asyncTestDownloadSpeedBatch"
+	getConnectionsMethod              CoreMethod = "getConnections"
+	closeConnectionsMethod            CoreMethod = "closeConnections"
+	resetConnectionsMethod            CoreMethod = "resetConnections"
+	closeConnectionMethod             CoreMethod = "closeConnection"
+	getExternalProvidersMethod        CoreMethod = "getExternalProviders"
+	getExternalProviderMethod         CoreMethod = "getExternalProvider"
+	getMemoryMethod                   CoreMethod = "getMemory"
+	updateGeoDataMethod               CoreMethod = "updateGeoData"
+	updateExternalProviderMethod      CoreMethod = "updateExternalProvider"
+	sideLoadExternalProviderMethod    CoreMethod = "sideLoadExternalProvider"
+	startLogMethod                    CoreMethod = "startLog"
+	stopLogMethod                     CoreMethod = "stopLog"
+	startListenerMethod               CoreMethod = "startListener"
+	stopListenerMethod                CoreMethod = "stopListener"
+	updateDnsMethod                   CoreMethod = "updateDns"
+	crashMethod                       CoreMethod = "crash"
+	setupConfigMethod                 CoreMethod = "setupConfig"
+	getConfigMethod                   CoreMethod = "getConfig"
+	clearEffectMethod                 CoreMethod = "clearEffect"
 )
 
 type CoreMethod string
@@ -136,6 +160,7 @@ type Message struct {
 const (
 	LogMessage       MessageType = "log"
 	DelayMessage     MessageType = "delay"
+	SpeedMessage     MessageType = "speed"
 	RequestMessage   MessageType = "request"
 	LoadedMessage    MessageType = "loaded"
 	GeoUpdateMessage MessageType = "geoUpdate"

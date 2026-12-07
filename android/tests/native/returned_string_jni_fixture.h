@@ -31,6 +31,8 @@ struct State {
     int length_calls = 0;
     int region_calls = 0;
     int malloc_calls = 0;
+    size_t requested_malloc_length = 0;
+    jsize reported_length = -1;
     int calloc_calls = 0;
     int free_calls = 0;
     int describe_calls = 0;
@@ -41,6 +43,10 @@ struct State {
     int new_object_calls = 0;
     int global_refs = 0;
     uintptr_t next_ref = 32;
+    int protocol = 6;
+    int uid = 42;
+    std::string source = "source";
+    std::string target = "target";
     std::string package = "com.example.owner";
     std::map<jobject, std::string> strings;
     std::map<jobject, std::string> arrays;
@@ -58,6 +64,7 @@ static const auto resolver_method = reinterpret_cast<jmethodID>(5);
 
 static void *allocate(size_t length) {
     ++state.malloc_calls;
+    state.requested_malloc_length = length;
     if (state.fail_malloc) {
         return nullptr;
     }
@@ -148,12 +155,12 @@ static jobject JNICALL call_object(JNIEnv *, jobject value, jmethodID method, va
         return array;
     }
     assert(method == resolver_method && value == callback);
-    assert(va_arg(args, jint) == 6);
+    assert(va_arg(args, jint) == state.protocol);
     const auto source = va_arg(args, jstring);
     const auto target = va_arg(args, jstring);
-    assert(state.strings.at(source) == "source");
-    assert(state.strings.at(target) == "target");
-    assert(va_arg(args, jint) == 42);
+    assert(state.strings.at(source) == state.source);
+    assert(state.strings.at(target) == state.target);
+    assert(va_arg(args, jint) == state.uid);
     ++state.resolver_calls;
     const auto result = state.resolver_null ? nullptr : make_string(state.package);
     state.pending = state.resolver_exception;
@@ -167,13 +174,20 @@ static jsize JNICALL array_length(JNIEnv *, jarray value) {
         state.pending = true;
         return 0;
     }
-    return static_cast<jsize>(state.arrays.at(value).size());
+    return state.reported_length >= 0 ? state.reported_length :
+           static_cast<jsize>(state.arrays.at(value).size());
 }
 
 static void JNICALL get_region(JNIEnv *, jbyteArray value, jsize start, jsize length,
                                 jbyte *destination) {
     assert(!state.pending && state.arrays.count(value) == 1);
-    assert(start == 0 && static_cast<size_t>(length) == state.arrays.at(value).size());
+    assert(start == 0 && length >= 0 &&
+           static_cast<size_t>(length) == state.arrays.at(value).size());
+    // The JNI copy must target the live allocation, not an interior pointer,
+    // stale buffer, or an undersized allocation lacking space for the NUL.
+    assert(state.heap.count(destination) == 1);
+    assert(state.heap.at(destination) == static_cast<size_t>(length) + 1);
+    assert(static_cast<unsigned char>(destination[length]) == 0xa5);
     ++state.region_calls;
     if (state.fail_region) {
         if (state.partial_region && length > 0) {

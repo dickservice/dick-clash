@@ -617,5 +617,10 @@
   "authorize": "許可",
   "installedAppsPermissionRequired": "アプリ一覧の権限が必要です",
   "installedAppsPermissionDesc": "このシステムでは、許可するまでインストール済みアプリの一覧が提供されません。許可すると、アプリごとのプロキシを設定できます。",
-  "installedAppsPermissionDeniedMessage": "アプリ一覧の権限が拒否されたため、インストール済みアプリを取得できません。システム設定から手動で許可してください。"
+  "installedAppsPermissionDeniedMessage": "アプリ一覧の権限が拒否されたため、インストール済みアプリを取得できません。システム設定から手動で許可してください。",
+  "downloadSpeedTest": "ダウンロード速度テスト",
+  "batchDownloadSpeedTest": "一括ダウンロード速度テスト",
+  "downloadTestConcurrency": "速度テストの同時実行数",
+  "downloadTestFailed": "ダウンロード失敗",
+  "autoSelectSpeedLatency": "自動選択（速度＋遅延）"
 }

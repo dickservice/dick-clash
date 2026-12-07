@@ -1,5 +1,6 @@
 use super::{
-    evaluate, evaluate_within, Context, EvalOptions, Runtime, Value, MEMORY_LIMIT, STACK_SIZE, TIMEOUT,
+    evaluate, evaluate_within, Context, EvalOptions, Runtime, Value, MEMORY_LIMIT, STACK_SIZE,
+    TIMEOUT,
 };
 use rquickjs::promise::PromiseState;
 use serde_json::{json, Value as Json};
@@ -53,7 +54,8 @@ fn assert_unpumped_promise_state(script: &str, expected: PromiseState, queued_jo
 
 fn assert_promise_reaches_map_rejection(script: &str, state: PromiseState, queued_jobs: bool) {
     assert_unpumped_promise_state(script, state, queued_jobs);
-    let output = evaluate(script, CONFIG).expect("Promise root is not a synchronous evaluation error");
+    let output =
+        evaluate(script, CONFIG).expect("Promise root is not a synchronous evaluation error");
     assert_eq!(output, NULL_ROOT, "{script}");
     assert_eq!(
         project_current_adapter_map_outcome(&output),
@@ -166,7 +168,11 @@ fn root_promise_controls_snapshot_synchronous_maps_without_running_queued_jobs()
     .unwrap();
     assert_eq!(
         serde_json::from_str::<Json>(&output).unwrap(),
-        json!(["flclash-js", 1, ["map-def", [0, [["phase", ["string", "synchronous"]]]]]]),
+        json!([
+            "flclash-js",
+            1,
+            ["map-def", [0, [["phase", ["string", "synchronous"]]]]]
+        ]),
     );
     assert_eq!(
         project_current_adapter_map_outcome(&output),
@@ -193,8 +199,12 @@ fn root_promise_projection_is_anchored_to_the_current_caller_and_decoder_source(
         .unwrap();
     let native_decode = caller.find("? decodeJavaScriptTransport(result)").unwrap();
     let map_guard = caller.find("if (decoded is! Map) {").unwrap();
-    let rejection = caller.find("'script did not return a configuration object'").unwrap();
-    let copy = caller.find("return Map<String, dynamic>.from(decoded);").unwrap();
+    let rejection = caller
+        .find("'script did not return a configuration object'")
+        .unwrap();
+    let copy = caller
+        .find("return Map<String, dynamic>.from(decoded);")
+        .unwrap();
     assert!(awaited_evaluator < decode && decode < native_decode && native_decode < map_guard);
     assert!(map_guard < rejection && rejection < copy);
     assert!(!caller[decode..].contains("await"));

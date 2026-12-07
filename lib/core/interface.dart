@@ -27,6 +27,15 @@ mixin CoreInterface {
 
   Future<Delay?> asyncTestDelay(String url, String proxyName);
 
+  Future<int> asyncTestDownloadSpeed(String url, String proxyName);
+
+  Future<Map<String, int>> asyncTestDownloadSpeedBatch({
+    required String url,
+    required List<String> proxyNames,
+    required int concurrency,
+    required String requestId,
+  });
+
   Future<String> updateConfig(UpdateParams updateParams);
 
   Future<String> setupConfig(SetupParams setupParams);
@@ -78,6 +87,8 @@ mixin CoreInterface {
 }
 
 abstract class CoreHandlerInterface with CoreInterface {
+  static const _downloadSpeedTimeout = Duration(seconds: 30);
+
   Future<T?> _invokeMethod<T>({
     required CoreMethod method,
     Object? arguments,
@@ -357,6 +368,48 @@ abstract class CoreHandlerInterface with CoreInterface {
       timeout: delayTestGuardDuration,
     );
     return data == null ? null : Delay.fromJson(data);
+  }
+
+  @override
+  Future<int> asyncTestDownloadSpeed(String url, String proxyName) async {
+    final data = await _invokeMethod<Map<String, dynamic>>(
+      method: CoreMethod.asyncTestDownloadSpeed,
+      arguments: {
+        'proxy-name': proxyName,
+        'test-url': url,
+        'timeout': _downloadSpeedTimeout.inMilliseconds,
+      },
+      timeout: _downloadSpeedTimeout + const Duration(seconds: 5),
+    );
+    return (data?['value'] as num?)?.toInt() ?? -1;
+  }
+
+  @override
+  Future<Map<String, int>> asyncTestDownloadSpeedBatch({
+    required String url,
+    required List<String> proxyNames,
+    required int concurrency,
+    required String requestId,
+  }) async {
+    if (proxyNames.isEmpty) return {};
+    final workers = concurrency.clamp(1, 16);
+    final rounds = (proxyNames.length + workers - 1) ~/ workers;
+    final data = await _invokeMethod<List<dynamic>>(
+      method: CoreMethod.asyncTestDownloadSpeedBatch,
+      arguments: {
+        'proxy-names': proxyNames,
+        'test-url': url,
+        'timeout': _downloadSpeedTimeout.inMilliseconds,
+        'concurrency': workers,
+        'request-id': requestId,
+      },
+      timeout: _downloadSpeedTimeout * rounds + const Duration(seconds: 5),
+    );
+    return {
+      for (final row in (data ?? []).whereType<Map>())
+        if (row['name'] case final String name)
+          name: (row['value'] as num?)?.toInt() ?? -1,
+    };
   }
 
   @override

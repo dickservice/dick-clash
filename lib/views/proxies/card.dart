@@ -6,6 +6,7 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'proxy_speed_test.dart';
 
 class ProxyCard extends ConsumerWidget {
   final String groupName;
@@ -75,6 +76,54 @@ class ProxyCard extends ConsumerWidget {
     );
   }
 
+  Widget _buildSpeedText(WidgetRef ref, String realName) {
+    final speedStore = ref.watch(proxySpeedStoreProvider);
+    return ListenableBuilder(
+      listenable: speedStore,
+      builder: (context, _) {
+        final speed = speedStore.speedOf(realName);
+        final pending = speedStore.isTesting(realName);
+        return InkWell(
+          onTap: pending ? null : () => speedStore.test(realName),
+          child: Tooltip(
+            message: context.appLocalizations.downloadSpeedTest,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                pending
+                    ? const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download, size: 16),
+                const SizedBox(width: 2),
+                if (pending)
+                  const SizedBox.shrink()
+                else
+                  Text(
+                    speed == null
+                        ? ''
+                        : speed > 0
+                        ? formatProxySpeed(speed)
+                        : context.appLocalizations.downloadTestFailed,
+                    style: context.textTheme.labelSmall?.copyWith(
+                      overflow: TextOverflow.ellipsis,
+                      color: speed == null || speed == 0
+                          ? context.textTheme.labelSmall?.color?.opacity60
+                          : speed < 0
+                          ? Colors.red
+                          : Colors.green,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildProxyNameText(BuildContext context) {
     if (type == ProxyCardType.min) {
       return SizedBox(
@@ -122,6 +171,10 @@ class ProxyCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final measure = globalState.measure;
+    final realName = ref
+        .watch(realSelectedProxyStateProvider(proxy.name))
+        .proxyName;
+    final speedText = _buildSpeedText(ref, realName);
     final delayText = _buildDelayText();
     final proxyNameText = _buildProxyNameText(context);
     return Stack(
@@ -156,7 +209,10 @@ class ProxyCard extends ConsumerWidget {
                     child: _ProxyDesc(proxy: proxy),
                   ),
                   const SizedBox(height: 6),
-                  delayText,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [delayText, speedText],
+                  ),
                 ] else
                   SizedBox(
                     height: measure.bodySmallHeight,
@@ -181,7 +237,14 @@ class ProxyCard extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        delayText,
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            speedText,
+                            const SizedBox(width: 8),
+                            delayText,
+                          ],
+                        ),
                       ],
                     ),
                   ),

@@ -28,7 +28,8 @@ abstract class UpdateParams with _$UpdateParams {
     @JsonKey(name: 'log-level') required LogLevel logLevel,
     required bool ipv6,
     @JsonKey(includeIfNull: false) bool? sniffing,
-    @JsonKey(name: 'interface-name', includeIfNull: false) String? interfaceName,
+    @JsonKey(name: 'interface-name', includeIfNull: false)
+    String? interfaceName,
     @JsonKey(name: 'tcp-concurrent') required bool tcpConcurrent,
     @JsonKey(name: 'external-controller')
     required ExternalControllerStatus externalController,

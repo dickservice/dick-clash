@@ -11,8 +11,304 @@ use rquickjs::{
     ArrayBuffer, Atom, CatchResultExt, Coerced, Context, Ctx, Filter, FromJs, Function, Runtime,
     Value,
 };
+use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
+
+use owner::{Command, OwnerHandle, Reply, RuntimeOwner};
+
+const MAX_TIMER_BATCH: usize = 1024;
+
+#[derive(Debug, Clone)]
+pub struct ScriptTimer {
+    pub index: String,
+    pub timeout_ms: i64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScriptRuntimeStart {
+    pub handle: String,
+    pub result: String,
+    pub timers: Vec<ScriptTimer>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScriptRuntimeEvent {
+    pub result: String,
+    pub timers: Vec<ScriptTimer>,
+    pub errors: Vec<String>,
+}
+
+struct ManagedRuntime {
+    owner: RuntimeOwner,
+    started: Instant,
+    disposed: bool,
+}
+
+static NEXT_RUNTIME_ID: AtomicU64 = AtomicU64::new(1);
+static RUNTIMES: OnceLock<Mutex<BTreeMap<String, Arc<Mutex<ManagedRuntime>>>>> = OnceLock::new();
+
+fn runtimes() -> &'static Mutex<BTreeMap<String, Arc<Mutex<ManagedRuntime>>>> {
+    RUNTIMES.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn runtime_registry() -> MutexGuard<'static, BTreeMap<String, Arc<Mutex<ManagedRuntime>>>> {
+    runtimes().lock().unwrap_or_else(|error| error.into_inner())
+}
+
+fn find_runtime(handle_id: &str) -> Result<Arc<Mutex<ManagedRuntime>>, String> {
+    runtime_registry()
+        .get(handle_id)
+        .cloned()
+        .ok_or_else(|| "script runtime handle is absent or disposed".to_owned())
+}
+
+fn owner_request(handle: &OwnerHandle, command: Command) -> Result<Reply, String> {
+    handle
+        .submit(command)
+        .map_err(|error| format!("{error:?}"))?
+        .wait()
+        .map_err(|error| format!("{error:?}"))
+}
+
+fn collect_timers(handle: &OwnerHandle) -> Result<Vec<ScriptTimer>, String> {
+    let mut output = Vec::new();
+    loop {
+        let requests = match owner_request(handle, Command::TakeTimerRequests(MAX_TIMER_BATCH))? {
+            Reply::TimerRequests(requests) => requests,
+            other => return Err(format!("unexpected timer request reply: {other:?}")),
+        };
+        let count = requests.len();
+        for request in requests {
+            let timeout_ms = i64::try_from(request.timeout_ms)
+                .map_err(|_| "timer delay exceeds host duration range".to_owned())?;
+            output.push(ScriptTimer {
+                index: request.id.index().to_owned(),
+                timeout_ms,
+            });
+        }
+        if count < MAX_TIMER_BATCH {
+            return Ok(output);
+        }
+    }
+}
+
+pub fn create_owned_runtime(script: &str, config: &str) -> Result<ScriptRuntimeStart, String> {
+    if runtime_registry().len() >= 128 {
+        return Err("script runtime limit reached".to_owned());
+    }
+    let id = NEXT_RUNTIME_ID
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .map_err(|_| "script runtime handles exhausted".to_owned())?;
+    if id == u64::MAX {
+        return Err("script runtime handles exhausted".to_owned());
+    }
+    let handle_id = id.to_string();
+    let owner = RuntimeOwner::new(64).map_err(|error| format!("{error:?}"))?;
+    let owner_handle = owner.handle();
+    let started = Instant::now();
+    owner_request(&owner_handle, Command::InstallTimers)?;
+    let source = format!("      {script}\n      main({config})\n    ");
+    let result = match owner_request(&owner_handle, Command::EvaluateRooted(source))? {
+        Reply::Evaluated(result) => result,
+        other => return Err(format!("unexpected evaluation reply: {other:?}")),
+    };
+    let timers = collect_timers(&owner_handle)?;
+    let mut registry = runtime_registry();
+    if registry.len() >= 128 {
+        return Err("script runtime limit reached".to_owned());
+    }
+    registry.insert(
+        handle_id.clone(),
+        Arc::new(Mutex::new(ManagedRuntime {
+            owner,
+            started,
+            disposed: false,
+        })),
+    );
+    Ok(ScriptRuntimeStart {
+        handle: handle_id,
+        result,
+        timers,
+    })
+}
+
+pub fn fire_owned_runtime_timer(
+    handle_id: &str,
+    timer_index: &str,
+) -> Result<ScriptRuntimeEvent, String> {
+    let runtime = find_runtime(handle_id)?;
+    let managed = runtime.lock().unwrap_or_else(|error| error.into_inner());
+    if managed.disposed {
+        return Err("script runtime handle is absent or disposed".to_owned());
+    }
+    let owner_handle = managed.owner.handle();
+    let timer_id = owner_handle.timer_token(timer_index.to_owned());
+    let now_ms = u64::try_from(managed.started.elapsed().as_millis())
+        .map_err(|_| "script runtime clock overflow".to_owned())?;
+    let queued = match owner_request(
+        &owner_handle,
+        Command::QueueTimerEvent {
+            id: timer_id,
+            now_ms,
+        },
+    )? {
+        Reply::Queued(queued) => queued,
+        other => return Err(format!("unexpected timer event reply: {other:?}")),
+    };
+    if !queued {
+        return Ok(ScriptRuntimeEvent {
+            result: match owner_request(&owner_handle, Command::Snapshot)? {
+                Reply::Evaluated(result) => result,
+                other => return Err(format!("unexpected snapshot reply: {other:?}")),
+            },
+            timers: Vec::new(),
+            errors: Vec::new(),
+        });
+    }
+    let pump = match owner_request(&owner_handle, Command::PumpTimerEvents(MAX_TIMER_BATCH))? {
+        Reply::TimerEvents(pump) => pump,
+        other => return Err(format!("unexpected timer pump reply: {other:?}")),
+    };
+    let mut errors: Vec<String> = pump
+        .callbacks
+        .into_iter()
+        .filter_map(|callback| callback.result.err())
+        .collect();
+    let jobs = owner_request(&owner_handle, Command::PumpJobs(MAX_TIMER_BATCH)).and_then(|reply| {
+        match reply {
+            Reply::JobsExecuted(_) => Ok(()),
+            other => Err(format!("unexpected Promise job reply: {other:?}")),
+        }
+    });
+    if let Err(error) = jobs {
+        errors.push(error);
+    }
+    if !errors.is_empty() {
+        let _ = owner_request(&owner_handle, Command::ReleaseFailedTimers(MAX_TIMER_BATCH));
+    }
+    Ok(ScriptRuntimeEvent {
+        result: match owner_request(&owner_handle, Command::Snapshot)? {
+            Reply::Evaluated(result) => result,
+            other => return Err(format!("unexpected snapshot reply: {other:?}")),
+        },
+        timers: collect_timers(&owner_handle)?,
+        errors,
+    })
+}
+
+pub fn dispose_owned_runtime(handle_id: &str) -> Result<(), String> {
+    let runtime = match find_runtime(handle_id) {
+        Ok(runtime) => runtime,
+        Err(_) => return Ok(()),
+    };
+    let mut managed = runtime.lock().unwrap_or_else(|error| error.into_inner());
+    if managed.disposed {
+        return Ok(());
+    }
+    managed.disposed = true;
+    let result = managed
+        .owner
+        .dispose()
+        .map_err(|error| format!("{error:?}"));
+    drop(managed);
+    runtime_registry().remove(handle_id);
+    result
+}
+
+#[cfg(test)]
+mod owned_runtime_tests {
+    use super::*;
+
+    #[test]
+    fn owned_runtime_fires_timer_updates_rooted_result_and_disposes_idempotently() {
+        let start = create_owned_runtime(
+            "function main(config) { config.count = 0; setTimeout(() => config.count++, 0); return config; }",
+            "{}",
+        )
+        .unwrap();
+        assert!(start.result.contains("[\"int\",0]"));
+        assert_eq!(start.timers.len(), 1);
+        let event = fire_owned_runtime_timer(&start.handle, &start.timers[0].index).unwrap();
+        assert!(event.result.contains("[\"int\",1]"));
+        assert!(event.errors.is_empty());
+        assert!(event.timers.is_empty());
+        dispose_owned_runtime(&start.handle).unwrap();
+        dispose_owned_runtime(&start.handle).unwrap();
+        assert!(fire_owned_runtime_timer(&start.handle, &start.timers[0].index).is_err());
+    }
+
+    #[test]
+    fn owned_runtimes_keep_results_and_timer_callbacks_isolated() {
+        let script = "function main(config) { config.count = 0; setTimeout(() => config.count++, 0); return config; }";
+        let left = create_owned_runtime(script, "{}").unwrap();
+        let right = create_owned_runtime(script, "{}").unwrap();
+        let left_event = fire_owned_runtime_timer(&left.handle, &left.timers[0].index).unwrap();
+        assert!(left_event.result.contains("[\"int\",1]"));
+        assert!(right.result.contains("[\"int\",0]"));
+        let right_event = fire_owned_runtime_timer(&right.handle, &right.timers[0].index).unwrap();
+        assert!(right_event.result.contains("[\"int\",1]"));
+        dispose_owned_runtime(&left.handle).unwrap();
+        dispose_owned_runtime(&right.handle).unwrap();
+    }
+
+    #[test]
+    fn disposal_serializes_with_timer_delivery_and_rejects_stale_handles() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let start = create_owned_runtime(
+            "function main(config) { setTimeout(() => {}, 0); return config; }",
+            "{}",
+        )
+        .unwrap();
+        let barrier = Arc::new(Barrier::new(9));
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                let handle = start.handle.clone();
+                let timer = start.timers[0].index.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    fire_owned_runtime_timer(&handle, &timer)
+                })
+            })
+            .collect();
+        barrier.wait();
+        dispose_owned_runtime(&start.handle).unwrap();
+        for worker in workers {
+            let _ = worker.join().unwrap();
+        }
+        assert!(fire_owned_runtime_timer(&start.handle, &start.timers[0].index).is_err());
+        dispose_owned_runtime(&start.handle).unwrap();
+    }
+
+    #[test]
+    fn concurrent_disposals_join_the_same_owned_runtime_once() {
+        use std::sync::{Arc, Barrier};
+        use std::thread;
+
+        let start = create_owned_runtime("function main() { return {}; }", "{}").unwrap();
+        let barrier = Arc::new(Barrier::new(9));
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                let handle = start.handle.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    dispose_owned_runtime(&handle)
+                })
+            })
+            .collect();
+        barrier.wait();
+        for worker in workers {
+            worker.join().unwrap().unwrap();
+        }
+        assert!(fire_owned_runtime_timer(&start.handle, "0").is_err());
+    }
+}
 
 // A profile script is a pure transform that finishes in milliseconds. Anything
 // still running after this is a loop the user cannot otherwise escape, since
@@ -123,18 +419,19 @@ fn transport_value<'js>(
     }
     if let Some(object) = value.as_object() {
         if value.is_error() {
-            let Coerced(message) =
-                Coerced::<rquickjs::String>::from_js(ctx, value.clone())
-                    .catch(ctx)
-                    .map_err(describe)?;
+            let Coerced(message) = Coerced::<rquickjs::String>::from_js(ctx, value.clone())
+                .catch(ctx)
+                .map_err(describe)?;
             let message = transport_string(ctx, &message)?;
             charge_bytes(remaining_bytes, message.len())?;
             let stack: Value = object.get("stack").catch(ctx).map_err(describe)?;
             let Coerced(has_stack) = Coerced::<bool>::from_js(ctx, stack.clone())
-                .catch(ctx).map_err(describe)?;
+                .catch(ctx)
+                .map_err(describe)?;
             let stack = if has_stack {
                 let Coerced(text) = Coerced::<rquickjs::String>::from_js(ctx, stack)
-                    .catch(ctx).map_err(describe)?;
+                    .catch(ctx)
+                    .map_err(describe)?;
                 transport_string(ctx, &text)?
             } else {
                 "null".to_owned()
@@ -167,7 +464,10 @@ fn transport_value<'js>(
         // before visiting children, matching the original pointer-keyed cache.
         let id = containers.len();
         let mut parts = Vec::new();
-        let is_array: bool = array_check.call((value.clone(),)).catch(ctx).map_err(describe)?;
+        let is_array: bool = array_check
+            .call((value.clone(),))
+            .catch(ctx)
+            .map_err(describe)?;
         if is_array {
             containers.insert(value.clone(), id);
             // Array::iter uses a signed-int assertion for length. Read it
@@ -201,7 +501,10 @@ fn transport_value<'js>(
             // The original jsToDart converter has no Symbol branch, so those
             // latter keys become null before insertion into its dynamic Map.
             let filter = Filter::new().string().symbol().private().enum_only();
-            let atoms = match object.own_keys::<Atom>(filter).collect::<rquickjs::Result<Vec<_>>>() {
+            let atoms = match object
+                .own_keys::<Atom>(filter)
+                .collect::<rquickjs::Result<Vec<_>>>()
+            {
                 Ok(atoms) => atoms,
                 Err(_) => {
                     // Original JS_GetOwnPropertyNames failure returns null
@@ -274,22 +577,23 @@ fn transport_string<'js>(ctx: &Ctx<'js>, value: &rquickjs::String<'js>) -> Resul
     // converted strings stop at the first NUL before validating UTF-8.
     // CString owns the allocation while the bounded byte slice is borrowed.
     let cstring = value.clone().to_cstring().map_err(|e| format!("{e}"))?;
-    let bytes = unsafe {
-        std::slice::from_raw_parts(cstring.as_ptr().cast::<u8>(), cstring.len())
-    };
-    let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let bytes = unsafe { std::slice::from_raw_parts(cstring.as_ptr().cast::<u8>(), cstring.len()) };
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
     let text = std::str::from_utf8(&bytes[..end]).map_err(|e| format!("{e}"))?;
     ctx.json_stringify(text)
         .catch(ctx)
         .map_err(describe)?
         .ok_or_else(|| "script result string could not be encoded".to_owned())?
-        .to_string().map_err(|e| format!("{e}"))
+        .to_string()
+        .map_err(|e| format!("{e}"))
 }
 
 fn transport_atom_key<'js>(ctx: &Ctx<'js>, atom: &Atom<'js>) -> Result<String, String> {
     let string = atom.to_js_string().map_err(|e| format!("{e}"))?;
-    let string_atom = Atom::from_value(ctx.clone(), string.as_ref())
-        .map_err(|e| format!("{e}"))?;
+    let string_atom = Atom::from_value(ctx.clone(), string.as_ref()).map_err(|e| format!("{e}"))?;
     if atom == &string_atom {
         transport_string(ctx, &string)
     } else {
@@ -303,10 +607,8 @@ fn describe(error: rquickjs::CaughtError<'_>) -> String {
             let object = exception.as_object();
             let ctx = object.ctx();
             let converted = (|| -> rquickjs::Result<String> {
-                let Coerced(message) = Coerced::<rquickjs::String>::from_js(
-                    ctx,
-                    object.as_value().clone(),
-                )?;
+                let Coerced(message) =
+                    Coerced::<rquickjs::String>::from_js(ctx, object.as_value().clone())?;
                 let message = diagnostic_string(&message)?;
                 let stack: Value = object.get("stack")?;
                 let Coerced(has_stack) = Coerced::<bool>::from_js(ctx, stack.clone())?;
@@ -333,10 +635,11 @@ fn describe(error: rquickjs::CaughtError<'_>) -> String {
 
 fn diagnostic_string(value: &rquickjs::String<'_>) -> rquickjs::Result<String> {
     let cstring = value.clone().to_cstring()?;
-    let bytes = unsafe {
-        std::slice::from_raw_parts(cstring.as_ptr().cast::<u8>(), cstring.len())
-    };
-    let end = bytes.iter().position(|byte| *byte == 0).unwrap_or(bytes.len());
+    let bytes = unsafe { std::slice::from_raw_parts(cstring.as_ptr().cast::<u8>(), cstring.len()) };
+    let end = bytes
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(bytes.len());
     Ok(std::str::from_utf8(&bytes[..end])?.to_owned())
 }
 
@@ -364,9 +667,14 @@ mod tests {
             "string" | "bool" | "int" => node[1].clone(),
             "float" => serde_json::from_str(node[1].as_str().unwrap()).unwrap(),
             "list-def" => Json::Array(node[1][1].as_array().unwrap().iter().map(plain).collect()),
-            "map-def" => Json::Object(node[1][1].as_array().unwrap().iter().map(|entry| {
-                (entry[0].as_str().unwrap().to_owned(), plain(&entry[1]))
-            }).collect()),
+            "map-def" => Json::Object(
+                node[1][1]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|entry| (entry[0].as_str().unwrap().to_owned(), plain(&entry[1])))
+                    .collect(),
+            ),
             tag => panic!("unexpected fixture tag: {tag}"),
         }
     }
@@ -485,7 +793,7 @@ mod tests {
     fn reports_a_syntax_error_with_its_location() {
         let error = run("function main( {", json!({})).unwrap_err();
 
-        assert!(error.contains(":1:"), "{error}");
+        assert!(error.contains("eval_script:2:"), "{error}");
     }
 
     #[test]

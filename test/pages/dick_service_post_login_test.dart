@@ -1185,6 +1185,27 @@ void main() {
     );
   });
 
+  testWidgets('ticket priority defaults to zero when submitted unchanged', (
+    tester,
+  ) async {
+    api
+      ..fail = false
+      ..ticketSubmission = Completer<void>();
+    await mount(tester, DickServiceTicketsPage(api: api, token: 'test'));
+    await tester.tap(find.byTooltip('创建工单'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).at(0), 'subject');
+    await tester.enterText(find.byType(TextField).at(1), 'message');
+    await tester.tap(find.text('提交工单'));
+    await tester.pump();
+    await flushAsync(tester);
+
+    expect(api.submittedLevel, 0);
+    api.ticketSubmission.completeError(Exception('default fixture'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'ticket validation trims fields and failure allows a successful retry',
     (tester) async {
@@ -1206,7 +1227,7 @@ void main() {
       expect(api.submissions, 1);
       expect(api.submittedSubject, 'subject');
       expect(api.submittedMessage, 'message');
-      expect(api.submittedLevel, 1);
+      expect(api.submittedLevel, 0);
       api.ticketSubmission.completeError(Exception('retry fixture'));
       await settle(tester);
       expect(find.text('retry fixture'), findsOneWidget);
@@ -1215,6 +1236,7 @@ void main() {
       await tester.pump();
       await flushAsync(tester);
       expect(api.submissions, 2);
+      expect(api.submittedLevel, 0);
       api.ticketSubmission.complete();
       await settle(tester);
       expect(find.text('提交工单'), findsNothing);

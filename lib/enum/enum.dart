@@ -177,7 +177,7 @@ enum ResultType {
   error,
 }
 
-enum CoreEventType { log, delay, request, loaded, crash, geoUpdate }
+enum CoreEventType { log, delay, speed, request, loaded, crash, geoUpdate }
 
 enum InvokeMessageType { protect, process }
 

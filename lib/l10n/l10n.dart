@@ -5114,6 +5114,56 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `Download speed test`
+  String get downloadSpeedTest {
+    return Intl.message(
+      'Download speed test',
+      name: 'downloadSpeedTest',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Batch download speed test`
+  String get batchDownloadSpeedTest {
+    return Intl.message(
+      'Batch download speed test',
+      name: 'batchDownloadSpeedTest',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Download test concurrency`
+  String get downloadTestConcurrency {
+    return Intl.message(
+      'Download test concurrency',
+      name: 'downloadTestConcurrency',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Download failed`
+  String get downloadTestFailed {
+    return Intl.message(
+      'Download failed',
+      name: 'downloadTestFailed',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Auto-select (speed + latency)`
+  String get autoSelectSpeedLatency {
+    return Intl.message(
+      'Auto-select (speed + latency)',
+      name: 'autoSelectSpeedLatency',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {
