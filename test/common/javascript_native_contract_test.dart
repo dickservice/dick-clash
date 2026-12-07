@@ -74,6 +74,20 @@ void main() {
   });
   tearDownAll(RustLib.dispose);
 
+  test(
+    'outbound projection decodes native tagged snapshots in its isolate',
+    () async {
+      final result = await evaluateOutbounds(
+        "function main(c) { return {proxies: [{name: 'node', type: 'ss'}], 'proxy-groups': [{name: 'group', type: 'select'}], rules: ['MATCH,group', 'DOMAIN,example.invalid,node']}; }",
+        {},
+      );
+      expect(result.proxies.single.name, 'node');
+      expect(result.proxies.single.type, 'ss');
+      expect(result.proxyGroups.single.name, 'group');
+      expect(result.rules.single.ruleTarget, 'group');
+    },
+  );
+
   test('native engine returns synchronous configuration changes', () async {
     final result = await handleEvaluate(
       "function main(c) { c.mode = 'global'; return c; }",

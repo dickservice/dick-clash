@@ -1,14 +1,20 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
 import 'package:fl_clash/common/dick_service_expiry_cache.dart';
+
 import 'gift_card.dart';
 import 'login.dart';
 import '_common.dart';
+
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'payment_webview.dart';
 
 class DickServiceMinePage extends ConsumerStatefulWidget {
@@ -73,10 +79,8 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
   }
 
   Future<void> _redeemGiftCard() async {
-    final redeemed = await showModalBottomSheet<bool>(
+    final redeemed = await showFormSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
       builder: (_) => const DickServiceGiftCardPage(),
     );
     if (redeemed == true && mounted) await _refresh();
@@ -93,29 +97,29 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
     return DickServiceScaffold(
       title: '我的',
       actions: [
-        IconButton(
+        IconButtonData(
           onPressed: _redeemGiftCard,
           tooltip: '兑换码',
-          icon: const Icon(Icons.card_giftcard_outlined),
+          glyph: AppGlyphs.sparkle,
         ),
-        IconButton(
+        IconButtonData(
           onPressed: _logout,
           tooltip: '退出登录',
-          icon: const Icon(Icons.logout),
+          glyph: AppGlyphs.export,
         ),
-        IconButton(
+        IconButtonData(
           onPressed: _refresh,
           tooltip: '刷新',
-          icon: const Icon(Icons.refresh),
+          glyph: AppGlyphs.refresh,
         ),
       ],
-      body: RefreshIndicator(
+      body: DickServiceRefresh(
         onRefresh: _refresh,
         child: FutureBuilder<DickServiceSubscribe>(
           future: _future,
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: ActivityIndicator());
             }
             if (snapshot.hasError) {
               return _MineErrorView(error: snapshot.error!, onRetry: _refresh);
@@ -183,11 +187,10 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
   }
 
   Future<void> _resetSubscribe() async {
-    final firstConfirmed = await showDialog<bool>(
+    final firstConfirmed = await showFloatingDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('重置订阅'),
-        content: const Text('重置后旧订阅链接会立刻失效。软件内已绑定账号，会自动使用新订阅链接，无需手动重新导入。'),
+      child: AlertDialog(
+        title: '重置订阅',
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -198,14 +201,15 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
             child: const Text('继续'),
           ),
         ],
+
+        child: const Text('重置后旧订阅链接会立刻失效。软件内已绑定账号，会自动使用新订阅链接，无需手动重新导入。'),
       ),
     );
     if (firstConfirmed != true || !mounted) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFloatingDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('再次确认'),
-        content: const Text('确定要重置订阅链接吗？旧链接失效后，其他设备需要重新获取订阅。'),
+      child: AlertDialog(
+        title: '再次确认',
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -216,6 +220,8 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
             child: const Text('确认重置'),
           ),
         ],
+
+        child: const Text('确定要重置订阅链接吗？旧链接失效后，其他设备需要重新获取订阅。'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -233,11 +239,10 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
   }
 
   Future<void> _logout() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFloatingDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('退出登录'),
-        content: const Text('会清除本机保存的官网授权，并移除当前导入的订阅配置。下次打开需要重新登录。'),
+      child: AlertDialog(
+        title: '退出登录',
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -248,6 +253,8 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
             child: const Text('退出'),
           ),
         ],
+
+        child: const Text('会清除本机保存的官网授权，并移除当前导入的订阅配置。下次打开需要重新登录。'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -277,16 +284,14 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
     }
     if (!mounted) return;
     await Navigator.of(context).pushAndRemoveUntil<void>(
-      MaterialPageRoute<void>(builder: (_) => const DickServiceLoginPage()),
+      CardPageRoute<void>(builder: (_) => const DickServiceLoginPage()),
       (_) => false,
     );
   }
 
   void _showMessage(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showDickServiceMessage(context, message);
   }
 }
 
@@ -297,7 +302,7 @@ class _PlanSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card.filled(
+    return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -308,12 +313,12 @@ class _PlanSummaryCard extends StatelessWidget {
                 Container(
                   width: 48,
                   height: 48,
-                  decoration: BoxDecoration(
+                  decoration: ShapeDecoration(
                     color: Theme.of(context).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(16),
+                    shape: AppShape.md,
                   ),
-                  child: Icon(
-                    Icons.workspace_premium_outlined,
+                  child: GlyphIcon(
+                    AppGlyphs.star,
                     color: Theme.of(context).colorScheme.onPrimaryContainer,
                   ),
                 ),
@@ -324,15 +329,20 @@ class _PlanSummaryCard extends StatelessWidget {
                     children: [
                       Text(
                         '当前套餐',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         subscribe.planName,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
+                        style: AppTextStyle.title2.of(
+                          context,
+                          emphasized: true,
                         ),
                       ),
                     ],
@@ -342,14 +352,14 @@ class _PlanSummaryCard extends StatelessWidget {
             ),
             const SizedBox(height: 18),
             _InfoTile(
-              icon: Icons.event_available_outlined,
+              icon: AppGlyphs.clock,
               label: '剩余时间',
               value: subscribe.remainingTimeText(),
             ),
             if (subscribe.resetDay != null) ...[
               const SizedBox(height: 10),
               _InfoTile(
-                icon: Icons.restart_alt,
+                icon: AppGlyphs.reset,
                 label: '重置流量',
                 value: '${subscribe.resetDay} 天后',
               ),
@@ -368,7 +378,7 @@ class _InfoTile extends StatelessWidget {
     required this.value,
   });
 
-  final IconData icon;
+  final Glyph icon;
   final String label;
   final String value;
 
@@ -377,21 +387,16 @@ class _InfoTile extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.max,
       children: [
-        Icon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        GlyphIcon(icon, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: 10),
         Text(
           label,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: AppTextStyle.body
+              .of(context)
+              .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         const Spacer(),
-        Text(
-          value,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800),
-        ),
+        Text(value, style: AppTextStyle.body.of(context, emphasized: true)),
       ],
     );
   }
@@ -410,7 +415,7 @@ class _TrafficCard extends StatelessWidget {
             0.0,
             1.0,
           );
-    return Card.filled(
+    return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
@@ -418,16 +423,12 @@ class _TrafficCard extends StatelessWidget {
           children: [
             Text(
               '剩余流量',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              style: AppTextStyle.headline.of(context, emphasized: true),
             ),
             const SizedBox(height: 12),
             Text(
               subscribe.formattedRemainingTraffic,
-              style: Theme.of(
-                context,
-              ).textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w900),
+              style: AppTextStyle.largeTitle.of(context, emphasized: true),
             ),
             const SizedBox(height: 12),
             LinearProgressIndicator(value: usedRatio),
@@ -461,11 +462,7 @@ class _TrafficChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Chip(
-      label: Text('$label $value'),
-      clipBehavior: Clip.none,
-      visualDensity: VisualDensity.compact,
-    );
+    return Chip(label: '$label $value');
   }
 }
 
@@ -481,8 +478,8 @@ class _AccountAlertCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Card.filled(
-      color: colors.tertiaryContainer,
+    return Card(
+      fill: colors.tertiaryContainer,
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
@@ -490,17 +487,13 @@ class _AccountAlertCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(
-                  Icons.notifications_active_outlined,
-                  color: colors.onTertiaryContainer,
-                ),
+                GlyphIcon(AppGlyphs.warning, color: colors.onTertiaryContainer),
                 const SizedBox(width: 8),
                 Text(
                   '账号提醒',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: colors.onTertiaryContainer,
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: AppTextStyle.headline
+                      .of(context)
+                      .copyWith(color: colors.onTertiaryContainer),
                 ),
               ],
             ),
@@ -522,7 +515,7 @@ class _AccountAlertCard extends StatelessWidget {
                 alignment: Alignment.centerRight,
                 child: FilledButton.icon(
                   onPressed: onResetTraffic,
-                  icon: const Icon(Icons.restart_alt),
+                  icon: const GlyphIcon(AppGlyphs.reset, fill: 1),
                   label: const Text('重置流量'),
                 ),
               ),
@@ -548,29 +541,29 @@ class _MineActionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final errorColor = Theme.of(context).colorScheme.error;
-    return Card.filled(
+    return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
-            ListTile(
-              leading: const Icon(Icons.card_giftcard_outlined),
+            _MineActionRow(
+              leading: const GlyphIcon(AppGlyphs.sparkle),
               title: const Text('兑换码兑换'),
               subtitle: const Text('对接官网兑换码，兑换成功后自动刷新套餐信息'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const GlyphIcon(AppGlyphs.chevronForward),
               onTap: onRedeemGiftCard,
             ),
             const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.link_off_outlined),
+            _MineActionRow(
+              leading: const GlyphIcon(AppGlyphs.link),
               title: const Text('重置订阅'),
               subtitle: const Text('重置旧订阅链接；软件内配置会继续绑定账号并自动刷新'),
-              trailing: const Icon(Icons.chevron_right),
+              trailing: const GlyphIcon(AppGlyphs.chevronForward),
               onTap: onResetSubscribe,
             ),
             const Divider(height: 1),
-            ListTile(
-              leading: Icon(Icons.logout, color: errorColor),
+            _MineActionRow(
+              leading: GlyphIcon(AppGlyphs.export, color: errorColor),
               title: Text('退出登录', style: TextStyle(color: errorColor)),
               subtitle: const Text('清除本机授权和当前导入的订阅配置'),
               onTap: onLogout,
@@ -596,20 +589,20 @@ class _MineErrorView extends StatelessWidget {
       padding: const EdgeInsets.all(24),
       children: [
         const SizedBox(height: 80),
-        Icon(Icons.person_off_outlined, size: 56, color: colors.error),
+        GlyphIcon(AppGlyphs.account, size: 56, color: colors.error),
         const SizedBox(height: 16),
         Text(
           '我的信息加载失败',
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge,
+          style: AppTextStyle.title2.of(context),
         ),
         const SizedBox(height: 8),
         Text(
           '$error'.replaceFirst('Exception: ', ''),
           textAlign: TextAlign.center,
-          style: Theme.of(
-            context,
-          ).textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+          style: AppTextStyle.body
+              .of(context)
+              .copyWith(color: colors.onSurfaceVariant),
         ),
         const SizedBox(height: 20),
         Center(
@@ -618,4 +611,30 @@ class _MineErrorView extends StatelessWidget {
       ],
     );
   }
+}
+
+class _MineActionRow extends StatelessWidget {
+  const _MineActionRow({
+    required this.leading,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.trailing,
+  });
+  final Widget leading;
+  final Widget title;
+  final Widget subtitle;
+  final Widget? trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    onPressed: onTap,
+    child: ListRow(
+      leading: leading,
+      title: title,
+      subtitle: subtitle,
+      trailing: trailing,
+    ),
+  );
 }

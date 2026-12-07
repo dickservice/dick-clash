@@ -384,7 +384,10 @@ mod delay_tests {
         assert_eq!(parse_delay("null").unwrap(), 0);
         assert_eq!(parse_delay("-1").unwrap(), 0);
         assert_eq!(parse_delay("0").unwrap(), 0);
-        assert_eq!(parse_delay("9007199254740991").unwrap(), 9_007_199_254_740_991);
+        assert_eq!(
+            parse_delay("9007199254740991").unwrap(),
+            9_007_199_254_740_991
+        );
         assert!(parse_delay("9007199254740992").is_err());
         assert!(parse_delay("1.5").is_err());
         assert!(parse_delay("'1'").is_err());
@@ -427,7 +430,9 @@ mod delay_tests {
         });
         let request = timers.take_requests(1).pop().unwrap();
 
-        assert!(timers.queue_event(&request.id, request.deadline_ms).unwrap());
+        assert!(timers
+            .queue_event(&request.id, request.deadline_ms)
+            .unwrap());
         assert!(timers.ready());
         assert_eq!(timers.retained(), 1);
         assert!(timers.cancel(&request.id).unwrap());
@@ -443,7 +448,9 @@ mod delay_tests {
         let context = Context::full(&runtime).unwrap();
         let timers = context.with(|ctx| Timers::install(&ctx, 100).unwrap());
         context.with(|ctx| {
-            let _: Value = ctx.eval("setTimeout(() => {}, 7); setTimeout(() => {}, 19)").unwrap();
+            let _: Value = ctx
+                .eval("setTimeout(() => {}, 7); setTimeout(() => {}, 19)")
+                .unwrap();
         });
 
         let first = timers.take_requests(1);
@@ -468,7 +475,9 @@ mod delay_tests {
         let context = Context::full(&runtime).unwrap();
         let timers = context.with(|ctx| Timers::install(&ctx, 0).unwrap());
         context.with(|ctx| {
-            let _: Value = ctx.eval("setTimeout(() => {}, 5); setTimeout(() => {}, 10)").unwrap();
+            let _: Value = ctx
+                .eval("setTimeout(() => {}, 5); setTimeout(() => {}, 10)")
+                .unwrap();
         });
         let requests = timers.take_requests(2);
         assert_eq!(requests.len(), 2);
@@ -517,7 +526,9 @@ mod delay_tests {
         let context = Context::full(&runtime).unwrap();
         let timers = context.with(|ctx| Timers::install(&ctx, 0).unwrap());
         context.with(|ctx| {
-            let _: Value = ctx.eval("setTimeout(() => { throw new Error('boom') }, 0)").unwrap();
+            let _: Value = ctx
+                .eval("setTimeout(() => { throw new Error('boom') }, 0)")
+                .unwrap();
         });
         let request = timers.take_requests(1).pop().unwrap();
         assert!(timers.queue_event(&request.id, 0).unwrap());

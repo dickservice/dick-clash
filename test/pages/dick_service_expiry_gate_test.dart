@@ -8,10 +8,13 @@ import 'package:fl_clash/common/dick_service_models.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/pages/dick_service/gates.dart';
+import 'package:fl_clash/pages/dick_service/_common.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_app.dart';
 
 class _Api extends DickServiceApi {
   int calls = 0;
@@ -54,10 +57,14 @@ void main() {
   Future<void> mount(WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp(
+        child: HostApp(
+          builder: (context, child) => wrapAppScopes(context, child!),
           home: DickServiceExpiryGate(
             api: api,
-            child: const Scaffold(body: Text('fixture-home')),
+            child: const DickServiceScaffold(
+              title: 'Fixture',
+              body: Text('fixture-home'),
+            ),
           ),
         ),
       ),

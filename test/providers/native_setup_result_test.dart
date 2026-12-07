@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/core/method.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
@@ -16,25 +16,9 @@ import 'package:fl_clash/state.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:riverpod/riverpod.dart';
 
 class _MockCoreInterface extends Mock implements CoreHandlerInterface {}
-
-class _FixturePathProvider extends PathProviderPlatform {
-  final String root;
-
-  _FixturePathProvider(this.root);
-
-  @override
-  Future<String?> getApplicationSupportPath() async => root;
-
-  @override
-  Future<String?> getTemporaryPath() async => root;
-
-  @override
-  Future<String?> getApplicationCachePath() async => root;
-}
 
 class _RecordingProxiesAction extends ProxiesAction {
   final Future<void> Function() onUpdate;
@@ -57,20 +41,22 @@ class _RecordingProviders extends Providers {
 const _emptyProfileState = SetupState(
   profileId: null,
   profileLastUpdateDate: null,
-  overwriteType: OverwriteType.standard,
+  profileType: ProfileType.file,
   rules: [],
   proxyGroups: [],
   addedRules: [],
   script: null,
-  overrideDns: false,
-  dns: Dns(),
+  overrides: ProfileOverrides(),
 );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late Directory fixtureDirectory;
-  late PathProviderPlatform originalPathProvider;
+  late Future<Directory> Function() originalSupportDirectory;
+  late Future<Directory> Function() originalTemporaryDirectory;
+  late Future<Directory> Function() originalCacheDirectory;
+  late Future<Directory?> Function() originalDownloadDirectory;
   late _MockCoreInterface core;
   late ProviderContainer container;
   late SetupAction action;
@@ -79,17 +65,41 @@ void main() {
   Future<void> Function()? onGroups;
 
   setUpAll(() async {
-    registerFallbackValue(const SetupParams(selectedMap: {}, testUrl: ''));
-    originalPathProvider = PathProviderPlatform.instance;
+    registerFallbackValue(
+      const SetupParams(
+        selectedMap: {},
+        options: CoreOptions(testUrl: ''),
+      ),
+    );
+    originalSupportDirectory = AppPath.supportDirectory;
+    originalTemporaryDirectory = AppPath.temporaryDirectory;
+    originalCacheDirectory = AppPath.cacheDirectory;
+    originalDownloadDirectory = AppPath.downloadDirectory;
     fixtureDirectory = Directory.systemTemp.createTempSync(
       'native_setup_result_',
     );
-    PathProviderPlatform.instance = _FixturePathProvider(fixtureDirectory.path);
-    await AppLocalizations.load(const Locale('en'));
+    AppPath.supportDirectory = () async => fixtureDirectory;
+    AppPath.temporaryDirectory = () async => fixtureDirectory;
+    AppPath.cacheDirectory = () async => fixtureDirectory;
+    AppPath.downloadDirectory = () async => fixtureDirectory;
+    await appPath.rebind();
+    loadAppLocalizations(const Locale('en'));
   });
 
   tearDownAll(() async {
-    PathProviderPlatform.instance = originalPathProvider;
+    AppPath.supportDirectory = originalSupportDirectory;
+    AppPath.temporaryDirectory = originalTemporaryDirectory;
+    AppPath.cacheDirectory = originalCacheDirectory;
+    AppPath.downloadDirectory = originalDownloadDirectory;
+    AppPath.supportDirectory = () async => Directory.systemTemp;
+    AppPath.temporaryDirectory = () async => Directory.systemTemp;
+    AppPath.cacheDirectory = () async => Directory.systemTemp;
+    AppPath.downloadDirectory = () async => Directory.systemTemp;
+    await appPath.rebind();
+    AppPath.supportDirectory = originalSupportDirectory;
+    AppPath.temporaryDirectory = originalTemporaryDirectory;
+    AppPath.cacheDirectory = originalCacheDirectory;
+    AppPath.downloadDirectory = originalDownloadDirectory;
     await fixtureDirectory.delete(recursive: true);
   });
 
@@ -111,13 +121,13 @@ void main() {
         setupActionProvider.overrideWith(SetupAction.new),
         proxiesActionProvider.overrideWith(
           () => _RecordingProxiesAction(() async {
-            events.add('groups:${container.read(checkIpNumProvider)}');
+            events.add('groups');
             await onGroups?.call();
           }),
         ),
         providersProvider.overrideWith(
           () => _RecordingProviders(() async {
-            events.add('providers:${container.read(checkIpNumProvider)}');
+            events.add('providers');
           }),
         ),
       ],
@@ -134,7 +144,9 @@ void main() {
   void returnNativeMessage(String message) {
     when(() => core.setupConfig(any())).thenAnswer((_) async {
       events.add('setup');
-      return message;
+      if (message.isNotEmpty && !message.endsWith('is empty')) {
+        throw CoreMethodException(code: 'config_rejected', message: message);
+      }
     });
   }
 
@@ -157,10 +169,13 @@ void main() {
         final succeeded = await action.applyProfile(force: true, silence: true);
 
         expect(succeeded, isTrue);
-        expect(events, ['setup', 'groups:1', 'providers:1']);
-        expect(container.read(checkIpNumProvider), 1);
-        expect(globalState.lastConfigMd5, '');
-        expect(await File(await appPath.configFilePath).readAsString(), '');
+        expect(events, ['setup', 'groups', 'providers']);
+
+        expect(globalState.lastConfigMd5, isNotNull);
+        expect(
+          await File(await appPath.configFilePath).readAsString(),
+          contains('mixed-port:'),
+        );
         verify(() => core.setupConfig(any())).called(1);
       });
     }
@@ -168,9 +183,8 @@ void main() {
     test(
       'waits for native result, preload and ordered onUpdated work',
       () async {
-        const message = 'configuration file /fixture/config.yaml is empty';
         final setupStarted = Completer<void>();
-        final nativeResult = Completer<String>();
+        final nativeResult = Completer<void>();
         final preloadFinished = Completer<void>();
         final groupsStarted = Completer<void>();
         final groupsFinished = Completer<void>();
@@ -205,13 +219,13 @@ void main() {
             applying.then((_) => fail('native setup was not reached')),
           ]);
           expect(events, ['setup', 'preload']);
-          expect(container.read(checkIpNumProvider), 0);
+
           expect(completed, isFalse);
 
-          nativeResult.complete(message);
+          nativeResult.complete();
           await Future<void>.delayed(Duration.zero);
           expect(events, ['setup', 'preload']);
-          expect(container.read(checkIpNumProvider), 0);
+
           expect(completed, isFalse);
 
           preloadFinished.complete();
@@ -219,15 +233,14 @@ void main() {
             groupsStarted.future,
             applying.then((_) => fail('onUpdated was not reached')),
           ]);
-          expect(events, ['setup', 'preload', 'groups:1']);
+          expect(events, ['setup', 'preload', 'groups']);
           expect(completed, isFalse);
 
           groupsFinished.complete();
           expect(await applying, isTrue);
-          expect(events, ['setup', 'preload', 'groups:1', 'providers:1']);
-          expect(container.read(checkIpNumProvider), 1);
+          expect(events, ['setup', 'preload', 'groups', 'providers']);
         } finally {
-          if (!nativeResult.isCompleted) nativeResult.complete(message);
+          if (!nativeResult.isCompleted) nativeResult.complete();
           if (!preloadFinished.isCompleted) preloadFinished.complete();
           if (!groupsFinished.isCompleted) groupsFinished.complete();
           await applying;
@@ -255,15 +268,15 @@ void main() {
     };
 
     for (final entry in cases.entries) {
-      test('${entry.key} fails without callbacks', () async {
+      test('${entry.key} fails after update callbacks', () async {
         returnNativeMessage(entry.value);
 
         final succeeded = await action.applyProfile(force: true, silence: true);
 
         expect(succeeded, isFalse);
-        expect(events, ['setup']);
-        expect(container.read(checkIpNumProvider), 0);
-        expect(globalState.lastConfigMd5, 'previous-profile');
+        expect(events, ['setup', 'groups', 'providers']);
+
+        expect(globalState.lastConfigMd5, isNull);
         verify(() => core.setupConfig(any())).called(1);
       });
 
@@ -283,9 +296,9 @@ void main() {
           ),
         );
 
-        expect(events, ['setup', 'preload']);
-        expect(container.read(checkIpNumProvider), 0);
-        expect(globalState.lastConfigMd5, 'previous-profile');
+        expect(events, ['setup', 'preload', 'groups', 'providers']);
+
+        expect(globalState.lastConfigMd5, isNull);
         verify(() => core.setupConfig(any())).called(1);
       });
     }
@@ -305,8 +318,8 @@ void main() {
 
         expect(succeeded, isFalse);
         expect(events, ['setup']);
-        expect(container.read(checkIpNumProvider), 0);
-        expect(globalState.lastConfigMd5, 'previous-profile');
+
+        expect(globalState.lastConfigMd5, isNull);
       },
     );
   });

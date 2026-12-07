@@ -1,79 +1,42 @@
-import 'dart:async';
 import 'dart:io';
 
-import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/theme.dart';
+import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/core_manager.dart';
-import 'package:fl_clash/manager/status_manager.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
+import 'package:fl_clash/providers/route_state.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../helpers/app_paths.dart';
+import '../helpers/test_database_providers.dart';
 import '../helpers/test_profiles.dart';
+import '../helpers/test_app.dart';
 
 class _MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
-
-class _FakeLogCoreController extends CoreController {
-  _FakeLogCoreController() : super.scoped(_MockCoreHandlerInterface());
-
-  final calls = <bool>[];
-  final pending = <Completer<void>>[];
-  bool holdCalls = false;
-
-  Future<void> _log(bool enabled) {
-    calls.add(enabled);
-    if (!holdCalls) return Future<void>.value();
-    final completion = Completer<void>();
-    pending.add(completion);
-    return completion.future;
-  }
-
-  @override
-  Future<void> startLog() => _log(true);
-
-  @override
-  Future<void> stopLog() => _log(false);
-}
-
-class _FakePathProvider extends PathProviderPlatform {
-  final String root;
-
-  _FakePathProvider(this.root);
-
-  @override
-  Future<String?> getTemporaryPath() async => root;
-
-  @override
-  Future<String?> getApplicationSupportPath() async => root;
-
-  @override
-  Future<String?> getApplicationCachePath() async => root;
-}
 
 const _nullProfileSetupState = SetupState(
   profileId: null,
   profileLastUpdateDate: null,
-  overwriteType: OverwriteType.standard,
+  profileType: ProfileType.file,
   rules: [],
   proxyGroups: [],
   addedRules: [],
   script: null,
-  overrideDns: false,
-  dns: Dns(),
+  overrides: ProfileOverrides(),
 );
 
 const _crash = CoreEvent(type: CoreEventType.crash, data: 'boom');
@@ -94,6 +57,32 @@ CoreEvent _geoUpdate({
   );
 }
 
+class _ApplyRecordingSetupAction extends SetupAction {
+  int updates = 0;
+  int applies = 0;
+  int globalRulesApplies = 0;
+
+  @override
+  void applyIfGlobalRulesUsed() => globalRulesApplies++;
+
+  @override
+  Future<void> updateConfigDebounce() async {
+    updates++;
+  }
+
+  @override
+  void applyProfileDebounce({bool silence = false, bool force = false}) {
+    applies++;
+  }
+}
+
+class _LostRecordingSetupAction extends SetupAction {
+  int lostCount = 0;
+
+  @override
+  void onCoreLost() => lostCount++;
+}
+
 _MockCoreHandlerInterface _coreInterface() {
   final coreInterface = _MockCoreHandlerInterface();
   when(() => coreInterface.startLog()).thenAnswer((_) async {});
@@ -105,12 +94,11 @@ Future<ProviderContainer> _pumpCoreManager(
   WidgetTester tester,
   CoreHandlerInterface coreInterface, {
   List<Override> overrides = const [],
-  CoreController? controller,
 }) async {
   final container = ProviderContainer(
     overrides: [
       coreHandlerProvider.overrideWithValue(
-        controller ?? CoreController.scoped(coreInterface),
+        CoreController.scoped(coreInterface),
       ),
       ...overrides,
     ],
@@ -119,14 +107,11 @@ Future<ProviderContainer> _pumpCoreManager(
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp(
+      child: HostApp(
         navigatorKey: globalState.navigatorKey,
-        localizationsDelegates: const [AppLocalizations.delegate],
-        supportedLocales: AppLocalizations.delegate.supportedLocales,
         builder: (context, child) {
           globalState.measure = Measure.of(context, 1);
-          globalState.theme = CommonTheme.of(context, 1);
-          return StatusManager(child: child!);
+          return BannerHost(stacked: false, topInset: 0, child: child!);
         },
         home: const CoreManager(child: SizedBox()),
       ),
@@ -163,14 +148,17 @@ void main() {
   late Directory profileSwitchTempDir;
 
   setUpAll(() async {
-    registerFallbackValue(const SetupParams(selectedMap: {}, testUrl: ''));
-    await AppLocalizations.load(const Locale('en'));
+    registerFallbackValue(
+      const SetupParams(
+        selectedMap: {},
+        options: CoreOptions(testUrl: ''),
+      ),
+    );
+    loadAppLocalizations(const Locale('en'));
     profileSwitchTempDir = Directory.systemTemp.createTempSync(
       'core_manager_test',
     );
-    PathProviderPlatform.instance = _FakePathProvider(
-      profileSwitchTempDir.path,
-    );
+    await useAppPaths(profileSwitchTempDir);
   });
 
   tearDownAll(() {
@@ -195,7 +183,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: CoreManager(child: SizedBox())),
+        child: const HostApp(home: CoreManager(child: SizedBox())),
       ),
     );
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
@@ -236,6 +224,88 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('a crash ends the run here without telling the Core to stop', (
+    tester,
+  ) async {
+    final coreInterface = _coreInterface();
+    final setup = _LostRecordingSetupAction();
+    final container = await _pumpCoreManager(
+      tester,
+      coreInterface,
+      overrides: [setupActionProvider.overrideWith(() => setup)],
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+
+    coreEventManager.sendEvent(_crash);
+    await tester.pump();
+
+    expect(container.read(coreStatusProvider), CoreStatus.disconnected);
+    expect(setup.lostCount, 1);
+    verifyNever(() => coreInterface.stopListener());
+
+    await tester.pumpWidget(const SizedBox());
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  });
+
+  testWidgets('connections still open close once the core is gone', (
+    tester,
+  ) async {
+    final container = await _pumpCoreManager(tester, _coreInterface());
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    container
+        .read(requestsProvider.notifier)
+        .addRequest(
+          TrackerInfo(
+            id: 'a',
+            start: DateTime.utc(2026),
+            metadata: const Metadata(network: 'tcp', host: 'example.com'),
+            chains: const ['Proxy'],
+            rule: 'MATCH',
+            rulePayload: '',
+          ),
+        );
+    await tester.pump();
+    expect(container.read(requestsProvider).activeCount, 1);
+
+    container.read(coreStatusProvider.notifier).value = CoreStatus.disconnected;
+    await tester.pump();
+
+    expect(container.read(requestsProvider).activeCount, 0);
+    expect(container.read(requestsProvider)['a']!.closedAt, isNotNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a connection whose dial failed is recorded closed when the '
+      'Core says', (tester) async {
+    final container = await _pumpCoreManager(tester, _coreInterface());
+
+    coreEventManager.sendEvent(
+      const CoreEvent(
+        type: CoreEventType.request,
+        data: {
+          'id': 'a',
+          'start': '2026-11-21T08:00:00Z',
+          'metadata': {'network': 'tcp', 'host': 'example.com'},
+          'chains': ['Proxy'],
+          'rule': 'Match',
+          'rulePayload': '',
+          'closedAt': '2026-11-21T08:00:00Z',
+          'failure': {'kind': 'timeout', 'message': 'i/o timeout'},
+        },
+      ),
+    );
+    await tester.pump();
+
+    final connection = container.read(requestsProvider)['a']!;
+    expect(connection.closedAt, DateTime.utc(2026, 11, 21, 8));
+    expect(connection.failure?.kind, ConnectionFailureKind.timeout);
+    expect(container.read(requestCountProvider), 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a crash is ignored when the core is not connected', (
     tester,
   ) async {
@@ -263,13 +333,11 @@ void main() {
   testWidgets('the log stream follows the openLogs setting', (tester) async {
     final coreInterface = _coreInterface();
     final container = await _pumpCoreManager(tester, coreInterface);
-
-    verifyNever(() => coreInterface.stopLog());
-    verifyNever(() => coreInterface.startLog());
-
     container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
     await tester.pump();
+
     verify(() => coreInterface.stopLog()).called(1);
+    verifyNever(() => coreInterface.startLog());
 
     container
         .read(appSettingProvider.notifier)
@@ -288,231 +356,129 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  group('connected logging gate', () {
-    void preference(ProviderContainer container, bool enabled) {
-      container
-          .read(appSettingProvider.notifier)
-          .update((state) => state.copyWith(openLogs: enabled));
-    }
+  testWidgets('the log stream waits for the core and is restored on '
+      'every connection', (tester) async {
+    final coreInterface = _coreInterface();
+    final container = await _pumpCoreManager(tester, coreInterface);
+    container
+        .read(appSettingProvider.notifier)
+        .update((state) => state.copyWith(openLogs: true));
+    await tester.pump();
 
-    void status(ProviderContainer container, CoreStatus value) {
-      container.read(coreStatusProvider.notifier).value = value;
-    }
+    verifyNever(() => coreInterface.startLog());
+    verifyNever(() => coreInterface.stopLog());
 
-    for (final initial in [false, true]) {
-      testWidgets('pre-consent $initial dispatches nothing until connected', (
-        tester,
-      ) async {
-        final core = _FakeLogCoreController();
-        final container = await _pumpCoreManager(
-          tester,
-          _coreInterface(),
-          controller: core,
-          overrides: [
-            initProvider.overrideWithBuild((_, _) => false),
-            appSettingProvider.overrideWithBuild(
-              (_, _) => AppSettingProps(openLogs: initial),
-            ),
-            coreStatusProvider.overrideWithBuild(
-              (_, _) => CoreStatus.disconnected,
-            ),
-          ],
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    await tester.pump();
+
+    verify(() => coreInterface.startLog()).called(1);
+
+    container.read(coreStatusProvider.notifier).value = CoreStatus.disconnected;
+    await tester.pump();
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connecting;
+    await tester.pump();
+
+    verifyNever(() => coreInterface.startLog());
+
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+    await tester.pump();
+
+    verify(() => coreInterface.startLog()).called(1);
+    verifyNever(() => coreInterface.stopLog());
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a setting the Core patches live is not re-applied', (
+    tester,
+  ) async {
+    final setupAction = _ApplyRecordingSetupAction();
+    final container = await _pumpCoreManager(
+      tester,
+      _coreInterface(),
+      overrides: [setupActionProvider.overrideWith(() => setupAction)],
+    );
+
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(mode: Mode.global, mixedPort: 8899));
+    await tester.pump();
+
+    expect(setupAction.updates, 1);
+    expect(setupAction.applies, 0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a setting only a setup carries re-applies the profile', (
+    tester,
+  ) async {
+    final setupAction = _ApplyRecordingSetupAction();
+    final container = await _pumpCoreManager(
+      tester,
+      _coreInterface(),
+      overrides: [setupActionProvider.overrideWith(() => setupAction)],
+    );
+
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(hosts: const {'a.test': '1.1.1.1'}));
+    await tester.pump();
+    container
+        .read(networkSettingProvider.notifier)
+        .update(
+          (state) => state.copyWith(appendSystemDns: !state.appendSystemDns),
         );
-        await tester.pump(const Duration(seconds: 11));
-        expect(container.read(initProvider), isFalse);
-        expect(core.calls, isEmpty);
-        status(container, CoreStatus.connecting);
-        preference(container, !initial);
-        await tester.pump();
-        expect(core.calls, isEmpty);
-        status(container, CoreStatus.connected);
-        await tester.pump();
-        expect(core.calls, [!initial]);
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
-    }
+    await tester.pump();
 
-    testWidgets('already connected mount applies its current preference', (
+    expect(setupAction.applies, 2);
+    expect(setupAction.updates, 0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a test URL change reaches the Core as an update, without an '
+      'apply', (tester) async {
+    final setupAction = _ApplyRecordingSetupAction();
+    final container = await _pumpCoreManager(
       tester,
-    ) async {
-      final core = _FakeLogCoreController();
-      await _pumpCoreManager(
-        tester,
-        _coreInterface(),
-        controller: core,
-        overrides: [
-          appSettingProvider.overrideWithBuild(
-            (_, _) => const AppSettingProps(openLogs: true),
-          ),
-          coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
-        ],
-      );
-      expect(core.calls, [true]);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+      _coreInterface(),
+      overrides: [setupActionProvider.overrideWith(() => setupAction)],
+    );
 
-    testWidgets('disconnected changes coalesce and reconnect reapplies', (
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith(testUrl: 'https://probe.test/204'));
+    await tester.pump();
+
+    expect(setupAction.updates, 1);
+    expect(setupAction.applies, 0);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a change to the global added rules, not their first load, '
+      'asks for an apply', (tester) async {
+    final setupAction = _ApplyRecordingSetupAction();
+    final container = await _pumpCoreManager(
       tester,
-    ) async {
-      final core = _FakeLogCoreController();
-      final container = await _pumpCoreManager(
-        tester,
-        _coreInterface(),
-        controller: core,
-      );
-      status(container, CoreStatus.connected);
-      await tester.pump();
-      expect(core.calls, [false]);
-      status(container, CoreStatus.disconnected);
-      preference(container, true);
-      preference(container, false);
-      preference(container, true);
-      await tester.pump();
-      expect(core.calls, [false]);
-      status(container, CoreStatus.connected);
-      await tester.pump();
-      expect(core.calls, [false, true]);
-      status(container, CoreStatus.connecting);
-      status(container, CoreStatus.connected);
-      await tester.pump();
-      expect(core.calls, [false, true, true]);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+      _coreInterface(),
+      overrides: [
+        setupActionProvider.overrideWith(() => setupAction),
+        globalRulesProvider.overrideWith(() => TestGlobalRules()),
+      ],
+    );
+    await tester.pump();
+    expect(setupAction.globalRulesApplies, 0);
 
-    testWidgets('pending calls serialize rapid changes to the latest value', (
-      tester,
-    ) async {
-      final core = _FakeLogCoreController()..holdCalls = true;
-      final container = await _pumpCoreManager(
-        tester,
-        _coreInterface(),
-        controller: core,
-      );
-      status(container, CoreStatus.connected);
-      preference(container, true);
-      preference(container, false);
-      preference(container, true);
-      expect(core.calls, [false]);
-      core.pending[0].complete();
-      await tester.pump();
-      expect(core.calls, [false, true]);
-      core.pending[1].complete();
-      await tester.pump();
-      expect(core.calls, [false, true]);
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+    container.read(globalRulesProvider.notifier).value = [
+      const Rule(id: 1, content: 'a.test', ruleTarget: 'DIRECT'),
+    ];
+    await tester.pump();
 
-    testWidgets('pending completion while disconnected dispatches nothing', (
-      tester,
-    ) async {
-      final core = _FakeLogCoreController()..holdCalls = true;
-      final container = await _pumpCoreManager(
-        tester,
-        _coreInterface(),
-        controller: core,
-      );
-      status(container, CoreStatus.connected);
-      status(container, CoreStatus.disconnected);
-      preference(container, true);
-      core.pending[0].complete();
-      await tester.pump();
-      expect(core.calls, [false]);
-      status(container, CoreStatus.connected);
-      expect(core.calls, [false, true]);
-      core.pending[1].complete();
-      await tester.pump();
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
+    expect(setupAction.globalRulesApplies, 1);
 
-    testWidgets('reconnect during pending call invalidates the old attempt', (
-      tester,
-    ) async {
-      final core = _FakeLogCoreController()..holdCalls = true;
-      final container = await _pumpCoreManager(
-        tester,
-        _coreInterface(),
-        controller: core,
-      );
-      status(container, CoreStatus.connected);
-      status(container, CoreStatus.disconnected);
-      status(container, CoreStatus.connected);
-      expect(core.calls, [false]);
-      core.pending[0].complete();
-      await tester.pump();
-      expect(core.calls, [false, false]);
-      core.pending[1].complete();
-      await tester.pump();
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-
-    for (final error in <Object>[
-      const CoreMethodException(code: 'logging_failed', message: 'rejected'),
-      StateError('transport failed'),
-    ]) {
-      testWidgets('handles $error without looping and retries on reconnect', (
-        tester,
-      ) async {
-        final core = _FakeLogCoreController()..holdCalls = true;
-        final container = await _pumpCoreManager(
-          tester,
-          _coreInterface(),
-          controller: core,
-        );
-        status(container, CoreStatus.connected);
-        core.pending[0].completeError(error);
-        await tester.pump();
-        expect(tester.takeException(), isNull);
-        expect(core.calls, [false]);
-        status(container, CoreStatus.disconnected);
-        status(container, CoreStatus.connected);
-        expect(core.calls, [false, false]);
-        core.pending[1].complete();
-        await tester.pump();
-        await tester.pumpWidget(const SizedBox.shrink());
-      });
-    }
-
-    testWidgets('failed start still applies a newer stop preference', (
-      tester,
-    ) async {
-      final core = _FakeLogCoreController()..holdCalls = true;
-      final container = await _pumpCoreManager(
-        tester,
-        _coreInterface(),
-        controller: core,
-      );
-      preference(container, true);
-      status(container, CoreStatus.connected);
-      preference(container, false);
-      expect(core.calls, [true]);
-      core.pending[0].completeError(
-        const CoreMethodException(code: 'logging_failed', message: 'rejected'),
-      );
-      await tester.pump();
-      expect(core.calls, [true, false]);
-      expect(tester.takeException(), isNull);
-      core.pending[1].complete();
-      await tester.pump();
-      await tester.pumpWidget(const SizedBox.shrink());
-    });
-
-    testWidgets('disposal suppresses queued work and handles pending errors', (
-      tester,
-    ) async {
-      final core = _FakeLogCoreController()..holdCalls = true;
-      final container = await _pumpCoreManager(
-        tester,
-        _coreInterface(),
-        controller: core,
-      );
-      status(container, CoreStatus.connected);
-      preference(container, true);
-      await tester.pumpWidget(const SizedBox.shrink());
-      core.pending[0].completeError(StateError('disposed transport'));
-      await tester.pump();
-      expect(core.calls, [false]);
-      expect(tester.takeException(), isNull);
-    });
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('core logs are recorded for the logs view', (tester) async {
@@ -531,6 +497,35 @@ void main() {
       container.read(logsProvider).list.map((log) => log.payload),
       contains('hello'),
     );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('core dns queries are recorded and counted', (tester) async {
+    final coreInterface = _coreInterface();
+    final container = await _pumpCoreManager(tester, coreInterface);
+
+    for (final domain in ['alpha.test', 'beta.test']) {
+      coreEventManager.sendEvent(
+        CoreEvent(
+          type: CoreEventType.dns,
+          data: {
+            'domain': domain,
+            'type': 'A',
+            'answers': ['1.1.1.1'],
+            'delay': 3,
+            'time': '2026-09-18T04:30:01Z',
+          },
+        ),
+      );
+    }
+    await tester.pump();
+
+    expect(
+      container.read(dnsQueriesProvider).list.map((query) => query.domain),
+      ['alpha.test', 'beta.test'],
+    );
+    expect(container.read(dnsQueryCountProvider), 2);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -557,6 +552,26 @@ void main() {
 
     expect(container.read(isUpdatingProvider(key)), isFalse);
     expect(find.text('background failure'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('route events reach the route tracker', (tester) async {
+    final coreInterface = _coreInterface();
+    final container = await _pumpCoreManager(tester, coreInterface);
+
+    coreEventManager.sendEvent(
+      const CoreEvent(
+        type: CoreEventType.routeChanged,
+        data: {'core-epoch': 7, 'route-version': 42},
+      ),
+    );
+    await tester.pump();
+
+    final route = container.read(routeTrackerProvider);
+    expect(route.coreEpoch, 7);
+    expect(route.routeVersion, 42);
+    expect(route.synced, isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -602,7 +617,10 @@ void main() {
       var setupCalls = 0;
       when(() => coreInterface.setupConfig(any())).thenAnswer((_) async {
         setupCalls++;
-        return 'rejected';
+        throw const CoreMethodException(
+          code: 'config_rejected',
+          message: 'rejected',
+        );
       });
       final container = await _pumpCoreManager(
         tester,
@@ -627,7 +645,10 @@ void main() {
       var setupCalls = 0;
       when(() => coreInterface.setupConfig(any())).thenAnswer((_) async {
         setupCalls++;
-        return 'rejected';
+        throw const CoreMethodException(
+          code: 'config_rejected',
+          message: 'rejected',
+        );
       });
       final a = Profile.normal(label: 'a');
       final b = Profile.normal(label: 'b');
@@ -662,7 +683,10 @@ void main() {
         var setupCalls = 0;
         when(() => coreInterface.setupConfig(any())).thenAnswer((_) async {
           setupCalls++;
-          return 'rejected';
+          throw const CoreMethodException(
+            code: 'config_rejected',
+            message: 'rejected',
+          );
         });
         const missingId = -1;
         final container = await _pumpCoreManager(

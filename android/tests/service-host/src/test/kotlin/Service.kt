@@ -5,3 +5,6 @@ object ServiceConfig { var vpnOptions: VpnOptions? = null }
 object R { object drawable { const val ic_service = 1 } }
 fun VpnService.notifyVpnStartRequested() {}
 fun VpnService.notifyVpnRevoked() { host.Fixture.revoked.incrementAndGet() }
+
+fun VpnService.lowCoreMemory() {}
+fun VpnService.trimCoreMemory(level: Int) {}

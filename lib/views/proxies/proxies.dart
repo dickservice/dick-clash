@@ -2,18 +2,21 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/proxies/list.dart';
-import 'package:fl_clash/views/proxies/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'proxy_speed_test.dart';
-import 'setting.dart';
 import 'tab.dart';
+import 'proxy_speed_test.dart';
 
 class ProxiesView extends ConsumerStatefulWidget {
-  const ProxiesView({super.key});
+  const ProxiesView({super.key, this.picker = false});
+
+  /// Leaves the bar only its search and delay test, for picking a proxy from a
+  /// sheet.
+  final bool picker;
 
   @override
   ConsumerState<ProxiesView> createState() => _ProxiesViewState();
@@ -21,126 +24,155 @@ class ProxiesView extends ConsumerStatefulWidget {
 
 class _ProxiesViewState extends ConsumerState<ProxiesView> {
   final GlobalKey<ProxiesTabViewState> _proxiesTabKey = GlobalKey();
-  bool _hasProviders = false;
+
+  // The same instance on every build, so the bar changing with the current
+  // group or its delay test leaves the page alone.
+  late final _tabView = ProxiesTabView(key: _proxiesTabKey);
   bool _isTab = false;
   bool _autoSelecting = false;
+  int _downloadConcurrency = defaultDownloadTestConcurrency;
 
-  List<Widget> _buildActions(BuildContext context) {
+  void _testDownloadSpeed() {
+    final proxies = _isTab
+        ? (_proxiesTabKey.currentState?.currentGroup?.all ?? const <Proxy>[])
+        : ref
+              .read(proxiesListStateProvider)
+              .groups
+              .expand((group) => group.all);
+    ref
+        .read(proxySpeedStoreProvider)
+        .testBatch(downloadTestTargets(ref, proxies));
+  }
+
+  Future<void> _autoSelect() async {
+    final group = _proxiesTabKey.currentState?.currentGroup;
+    if (_autoSelecting || group == null || !canAutoSelectProxy(group)) return;
+    setState(() => _autoSelecting = true);
+    try {
+      await autoSelectProxy(ref, group);
+    } finally {
+      if (mounted) setState(() => _autoSelecting = false);
+    }
+  }
+
+  void _updateStyle(
+    ProxiesStyleProps Function(ProxiesStyleProps state) update,
+  ) {
+    ref.read(proxiesStyleSettingProvider.notifier).update(update);
+  }
+
+  List<PopupMenuItem> _buildMenuItems(
+    BuildContext context,
+    ProxiesStyleProps style,
+  ) {
     final appLocalizations = context.appLocalizations;
     return [
-      ListenableBuilder(
-        listenable: ref.watch(proxySpeedStoreProvider),
-        builder: (context, _) {
-          final store = ref.read(proxySpeedStoreProvider);
-          return IconButton(
-            tooltip: appLocalizations.batchDownloadSpeedTest,
-            icon: store.batchTesting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.speed),
-            onPressed: store.batchTesting
-                ? null
-                : () {
-                    final proxies = _isTab
-                        ? (_proxiesTabKey.currentState?.currentGroup?.all ??
-                              const <Proxy>[])
-                        : ref
-                              .read(
-                                filterGroupsStateProvider(
-                                  ref.read(queryProvider(QueryTag.proxies)),
-                                ),
-                              )
-                              .value
-                              .expand((group) => group.all);
-                    store.testBatch(downloadTestTargets(ref, proxies));
-                  },
-          );
-        },
-      ),
       if (_isTab)
-        IconButton(
-          tooltip: context.appLocalizations.scrollToSelected,
-          onPressed: () {
-            _proxiesTabKey.currentState?.scrollToGroupSelected();
-          },
-          icon: const Icon(Icons.adjust, weight: 1),
+        PopupMenuItem(
+          glyph: AppGlyphs.sparkle,
+          label: appLocalizations.autoSelectSpeedLatency,
+          onPressed: _autoSelecting ? null : _autoSelect,
         ),
-      CommonPopupBox(
-        targetBuilder: (open) {
-          return IconButton(
-            tooltip: context.appLocalizations.more,
-            onPressed: () {
-              final isMobile = ref.read(isMobileViewProvider);
-              open(offset: Offset(0, isMobile ? 0 : 20));
-            },
-            icon: const Icon(Icons.more_vert),
-          );
-        },
-        popupBuilder: (_) => CommonPopupMenu(
-          items: [
-            if (_isTab)
-              CommonPopupMenuItem(
-                icon: Icons.auto_awesome,
-                label: appLocalizations.autoSelectSpeedLatency,
-                onPressed: _autoSelecting
-                    ? null
-                    : () async {
-                        final group = _proxiesTabKey.currentState?.currentGroup;
-                        if (group == null || !canAutoSelectProxy(group)) return;
-                        setState(() => _autoSelecting = true);
-                        try {
-                          await autoSelectProxy(ref, group);
-                        } finally {
-                          if (mounted) setState(() => _autoSelecting = false);
-                        }
-                      },
-              ),
-            CommonPopupMenuItem(
-              icon: Icons.tune,
-              label: appLocalizations.settings,
-              onPressed: () {
-                showSheet(
-                  context: context,
-                  props: const SheetProps(isScrollControlled: true),
-                  builder: (_) {
-                    return AdaptiveSheetScaffold(
-                      body: const ProxiesSetting(),
-                      title: appLocalizations.settings,
-                    );
-                  },
-                );
+      PopupMenuItem(
+        glyph: AppGlyphs.speed,
+        label: appLocalizations.downloadTestConcurrency,
+        subItems: [
+          for (var value = 1; value <= maxDownloadTestConcurrency; value++)
+            PopupMenuItem(
+              label: '$value',
+              checked: value == _downloadConcurrency,
+              onPressed: () async {
+                await setDownloadTestConcurrency(value);
+                if (mounted) setState(() => _downloadConcurrency = value);
               },
             ),
-            if (_hasProviders)
-              CommonPopupMenuItem(
-                icon: Icons.poll_outlined,
-                label: appLocalizations.providers,
-                onPressed: () {
-                  showExtend(
-                    context,
-                    builder: (_) {
-                      return const ProvidersView();
-                    },
-                  );
-                },
-              ),
-          ],
+        ],
+      ),
+      _optionsMenuItem(
+        glyph: AppGlyphs.appsList,
+        label: appLocalizations.style,
+        section: const PopupMenuSection(),
+        options: ProxiesType.values,
+        value: style.type,
+        textOf: (type) => type.label,
+        onSelected: (type) =>
+            _updateStyle((state) => state.copyWith(type: type)),
+      ),
+      _optionsMenuItem(
+        glyph: AppGlyphs.sort,
+        label: appLocalizations.sort,
+        options: ProxiesSortType.values,
+        value: style.sortType,
+        textOf: (type) => switch (type) {
+          ProxiesSortType.none => appLocalizations.defaultText,
+          ProxiesSortType.delay => appLocalizations.delay,
+          ProxiesSortType.name => appLocalizations.name,
+        },
+        onSelected: (type) =>
+            _updateStyle((state) => state.copyWith(sortType: type)),
+      ),
+      _optionsMenuItem(
+        glyph: AppGlyphs.dashboard,
+        label: appLocalizations.layout,
+        options: ProxiesLayout.values,
+        value: style.layout,
+        textOf: (layout) => switch (layout) {
+          ProxiesLayout.tight => appLocalizations.tight,
+          ProxiesLayout.standard => appLocalizations.standard,
+          ProxiesLayout.loose => appLocalizations.loose,
+        },
+        onSelected: (layout) =>
+            _updateStyle((state) => state.copyWith(layout: layout)),
+      ),
+      _optionsMenuItem(
+        glyph: AppGlyphs.textSize,
+        label: appLocalizations.size,
+        options: ProxyCardType.values,
+        value: style.cardType,
+        textOf: (type) => type.label,
+        onSelected: (type) =>
+            _updateStyle((state) => state.copyWith(cardType: type)),
+      ),
+      if (style.type == ProxiesType.list)
+        _optionsMenuItem(
+          glyph: AppGlyphs.iconTile,
+          label: appLocalizations.iconStyle,
+          options: ProxiesIconStyle.values,
+          value: style.iconStyle,
+          textOf: (iconStyle) => switch (iconStyle) {
+            ProxiesIconStyle.filled => appLocalizations.iconStyleFilled,
+            ProxiesIconStyle.plain => appLocalizations.iconStylePlain,
+            ProxiesIconStyle.hidden => appLocalizations.iconStyleHidden,
+          },
+          onSelected: (iconStyle) =>
+              _updateStyle((state) => state.copyWith(iconStyle: iconStyle)),
+        ),
+      PopupMenuItem(
+        glyph: AppGlyphs.eyeOff,
+        label: appLocalizations.hideTimeoutProxies,
+        checked: style.hideTimeoutProxies,
+        section: const PopupMenuSection(),
+        onPressed: () => _updateStyle(
+          (state) =>
+              state.copyWith(hideTimeoutProxies: !state.hideTimeoutProxies),
         ),
       ),
     ];
   }
 
-  Widget? _buildFAB() {
-    return _isTab
-        ? DelayTestButton(
-            onClick: () async {
-              await _proxiesTabKey.currentState?.delayTestCurrentGroup();
-            },
-          )
-        : null;
+  IconButtonData? _buildPrimaryAction() {
+    if (!_isTab) {
+      return null;
+    }
+    final isDelayTesting = ref.watch(currentGroupDelayTestingProvider);
+    return IconButtonData(
+      glyph: AppGlyphs.bolt,
+      onPressed: () {
+        _proxiesTabKey.currentState?.delayTestCurrentGroup();
+      },
+      tooltip: context.appLocalizations.delayTest,
+      isLoading: isDelayTesting,
+    );
   }
 
   void _onSearch(String value) {
@@ -150,16 +182,9 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   @override
   void initState() {
     super.initState();
-    ref.listenManual(providersProvider.select((state) => state.isNotEmpty), (
-      prev,
-      next,
-    ) {
-      if (prev != next) {
-        setState(() {
-          _hasProviders = next;
-        });
-      }
-    }, fireImmediately: true);
+    getDownloadTestConcurrency().then((value) {
+      if (mounted) setState(() => _downloadConcurrency = value);
+    });
     ref.listenManual(
       proxiesStyleSettingProvider.select(
         (state) => state.type == ProxiesType.tab,
@@ -177,21 +202,67 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
 
   @override
   Widget build(BuildContext context) {
-    final proxiesType = ref.watch(
-      proxiesStyleSettingProvider.select((state) => state.type),
-    );
+    final style = ref.watch(proxiesStyleSettingProvider);
     final isLoading = ref.watch(loadingProvider(LoadingTag.proxies));
-    return CommonScaffold(
-      isLoading: isLoading,
-      resizeToAvoidBottomInset: false,
-      floatingActionButton: _buildFAB(),
-      actions: _buildActions(context),
-      title: context.appLocalizations.proxies,
-      searchState: AppBarSearchState(onSearch: _onSearch),
-      body: switch (proxiesType) {
-        ProxiesType.tab => ProxiesTabView(key: _proxiesTabKey),
-        ProxiesType.list => const ProxiesListView(),
-      },
+    final picker = widget.picker;
+    final primaryAction = _buildPrimaryAction();
+    final speedStore = ref.watch(proxySpeedStoreProvider);
+    return ListenableBuilder(
+      listenable: speedStore,
+      builder: (context, _) => Scaffold(
+        isLoading: isLoading,
+        resizeToAvoidBottomInset: false,
+        primaryAction: primaryAction,
+        searchActions: [?primaryAction],
+        iconActions: [
+          if (!picker)
+            IconButtonData(
+              glyph: AppGlyphs.speed,
+              tooltip: context.appLocalizations.batchDownloadSpeedTest,
+              isLoading: speedStore.batchTesting,
+              onPressed: speedStore.batchTesting ? null : _testDownloadSpeed,
+            ),
+          if (_isTab && !picker)
+            IconButtonData(
+              glyph: AppGlyphs.locate,
+              onPressed: () {
+                _proxiesTabKey.currentState?.scrollToGroupSelected();
+              },
+              tooltip: context.appLocalizations.scrollToSelected,
+            ),
+        ],
+        menuItems: picker ? const [] : _buildMenuItems(context, style),
+        title: context.appLocalizations.proxies,
+        searchState: AppBarSearchState(onSearch: _onSearch),
+        body: switch (style.type) {
+          ProxiesType.tab => _tabView,
+          ProxiesType.list => const ProxiesListView(),
+        },
+      ),
     );
   }
+}
+
+PopupMenuItem _optionsMenuItem<T>({
+  required Glyph glyph,
+  required String label,
+  required List<T> options,
+  required T value,
+  required String Function(T option) textOf,
+  required ValueSetter<T> onSelected,
+  PopupMenuSection? section,
+}) {
+  return PopupMenuItem(
+    glyph: glyph,
+    label: label,
+    section: section,
+    subItems: [
+      for (final option in options)
+        PopupMenuItem(
+          label: textOf(option),
+          checked: option == value,
+          onPressed: () => onSelected(option),
+        ),
+    ],
+  );
 }

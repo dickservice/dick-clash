@@ -1,13 +1,18 @@
 import 'package:fl_clash/common/dick_service_models.dart';
 import 'package:fl_clash/pages/dick_service/payment_webview.dart';
-import 'package:fl_clash/widgets/pop_scope.dart';
-import 'package:fl_clash/widgets/scaffold.dart';
+import 'package:fl_clash/pages/dick_service/_common.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:webview_flutter/webview_flutter.dart' show WebViewWidget;
 // ignore: depend_on_referenced_packages
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
+
+import '../helpers/test_app.dart';
 
 const _webViewKey = ValueKey('offline payment webview');
 
@@ -140,19 +145,23 @@ Future<void> _openPayment(
   ThemeData? theme,
 }) async {
   await tester.pumpWidget(
-    MaterialApp(
-      theme: theme,
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: TextButton(
-            onPressed: () => openDickServicePaymentPage(
-              context,
-              checkout:
-                  checkout ??
-                  DickServiceCheckout.url('https://fixture.invalid/pay'),
-              tradeNo: tradeNo,
+    ProviderScope(
+      child: HostApp(
+        builder: (context, child) => wrapAppScopes(context, child!),
+        theme: theme,
+        home: Builder(
+          builder: (context) => DickServiceScaffold(
+            title: 'Fixture',
+            body: TextButton(
+              onPressed: () => openDickServicePaymentPage(
+                context,
+                checkout:
+                    checkout ??
+                    DickServiceCheckout.url('https://fixture.invalid/pay'),
+                tradeNo: tradeNo,
+              ),
+              child: const Text('open payment'),
             ),
-            child: const Text('open payment'),
           ),
         ),
       ),
@@ -165,7 +174,7 @@ Future<void> _openPayment(
 ThemeData _headerTheme(Brightness brightness) {
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: Colors.indigo,
+        seedColor: const Color(0xff3f51b5),
         brightness: brightness,
       ).copyWith(
         surface: const Color(0xff16213a),
@@ -174,19 +183,7 @@ ThemeData _headerTheme(Brightness brightness) {
         surfaceContainerHighest: const Color(0xff213f35),
         onSurfaceVariant: const Color(0xffb1d4ef),
       );
-  return ThemeData(
-    colorScheme: scheme,
-    textTheme: const TextTheme(
-      bodySmall: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.7,
-        height: 1.4,
-        color: Colors.pink,
-      ),
-      bodyMedium: TextStyle(fontSize: 23),
-    ),
-  );
+  return ThemeData(colorScheme: scheme);
 }
 
 void _expectHeader(
@@ -198,14 +195,18 @@ void _expectHeader(
   final orderFinder = find.text(order);
   expect(orderFinder, findsOneWidget);
   final text = tester.widget<Text>(orderFinder);
-  final theme = Theme.of(tester.element(orderFinder));
-  expect(text.style, theme.textTheme.bodySmall!.copyWith(color: foreground));
+  expect(
+    text.style,
+    AppTextStyle.footnote
+        .of(tester.element(find.byType(Scaffold).last))
+        .copyWith(color: foreground),
+  );
   expect(text.overflow, TextOverflow.ellipsis);
   expect(text.maxLines, 1);
 
-  final iconFinder = find.byIcon(Icons.receipt_long_outlined);
+  final iconFinder = findGlyph(AppGlyphs.logs);
   expect(iconFinder, findsOneWidget);
-  final icon = tester.widget<Icon>(iconFinder);
+  final icon = tester.widget<GlyphIcon>(iconFinder);
   expect(icon.size, 18);
   expect(icon.color, foreground);
   expect(tester.getSize(iconFinder), const Size(18, 18));
@@ -234,12 +235,11 @@ void _expectHeader(
     const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
   );
   final materialFinder = find
-      .ancestor(of: paddingFinder, matching: find.byType(Material))
+      .ancestor(of: paddingFinder, matching: find.byType(ColoredBox))
       .first;
-  final material = tester.widget<Material>(materialFinder);
+  final material = tester.widget<ColoredBox>(materialFinder);
   expect(material.child, same(padding));
   expect(material.color, background);
-  expect(material.elevation, 0);
 
   final headerRect = tester.getRect(materialFinder);
   final rowRect = tester.getRect(rowFinder);
@@ -284,11 +284,11 @@ void main() {
   ) async {
     const scheme = ColorScheme(
       brightness: Brightness.light,
-      primary: Colors.indigo,
+      primary: Color(0xff3f51b5),
       onPrimary: Colors.white,
-      secondary: Colors.teal,
+      secondary: Color(0xff009688),
       onSecondary: Colors.white,
-      error: Colors.red,
+      error: Color(0xfff44336),
       onError: Colors.white,
       surface: Color(0xfff1e8d3),
       onSurface: Color(0xff273448),
@@ -314,7 +314,7 @@ void main() {
     ) async {
       await _openPayment(tester, tradeNo: entry.key);
       expect(find.text(entry.value), findsOneWidget);
-      expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
+      expect(findGlyph(AppGlyphs.logs), findsOneWidget);
       final row = tester.widget<Row>(
         find
             .ancestor(of: find.text(entry.value), matching: find.byType(Row))
@@ -354,43 +354,21 @@ void main() {
     },
   );
 
-  testWidgets('maintained scaffold generates action gap 4 and trailing gap 8', (
+  testWidgets('Prism scaffold preserves ordered refresh and close actions', (
     tester,
   ) async {
     await _openPayment(tester);
-    final scaffold = tester.widget<CommonScaffold>(find.byType(CommonScaffold));
-    final appBarFinder = find.byType(AppBar);
-    final appBar = tester.widget<AppBar>(appBarFinder);
-    expect(scaffold.appBar, same(appBar));
-    expect(appBar.centerTitle, isFalse);
-    expect(appBar.animateColor, isTrue);
-    final actions = appBar.actions!;
-    expect(actions, hasLength(4));
-    expect(
-      actions[0],
-      isA<IconButton>().having((button) => button.tooltip, 'tooltip', '刷新'),
-    );
-    expect(actions[1], isA<SizedBox>().having((box) => box.width, 'width', 4));
-    expect(
-      actions[2],
-      isA<IconButton>().having((button) => button.tooltip, 'tooltip', '关闭支付'),
-    );
-    expect(actions[3], isA<SizedBox>().having((box) => box.width, 'width', 8));
-    expect(
-      (actions[0] as IconButton).icon,
-      isA<Icon>().having((icon) => icon.icon, 'icon', Icons.refresh),
-    );
-    expect(
-      (actions[2] as IconButton).icon,
-      isA<Icon>().having((icon) => icon.icon, 'icon', Icons.close),
-    );
-    final refresh = find.byWidget(actions[0]);
-    final close = find.byWidget(actions[2]);
-    expect(tester.getTopLeft(close).dx - tester.getTopRight(refresh).dx, 4);
-    expect(
-      tester.getRect(appBarFinder).right - tester.getTopRight(close).dx,
-      8,
-    );
+    final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+    expect(scaffold.title, '订单支付');
+    final actions = scaffold.iconActions;
+    expect(actions.map((action) => action.tooltip), ['刷新', '关闭支付']);
+    expect(actions.map((action) => action.glyph), [
+      AppGlyphs.refresh,
+      AppGlyphs.close,
+    ]);
+    expect(actions.every((action) => action.onPressed != null), isTrue);
+    expect(find.byTooltip('刷新'), findsOneWidget);
+    expect(find.byTooltip('关闭支付'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -424,11 +402,9 @@ void main() {
     (tester) async {
       await _openPayment(tester);
       expect(platform.controller.url, Uri.parse('https://fixture.invalid/pay'));
-      final scaffold = tester.widget<CommonScaffold>(
-        find.byType(CommonScaffold),
-      );
-      final children = (scaffold.body as Column).children;
-      expect(children[0], isA<Material>());
+      final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
+      final children = ((scaffold.body as SafeArea).child as Column).children;
+      expect(children[0], isA<ColoredBox>());
       expect(
         children[1],
         isA<LinearProgressIndicator>().having((bar) => bar.value, 'value', 0),
@@ -473,7 +449,7 @@ void main() {
     tester,
   ) async {
     await _openPayment(tester);
-    expect(find.byType(CommonPopScope), findsOneWidget);
+    expect(find.byType(PopGuard), findsOneWidget);
     expect(find.text('返回'), findsNothing);
     platform.controller.history = true;
 
@@ -523,18 +499,31 @@ void main() {
     final observer = _PaymentObserver();
     late BuildContext callerContext;
     await tester.pumpWidget(
-      MaterialApp(
-        navigatorObservers: [observer],
-        home: ValueListenableBuilder<bool>(
-          valueListenable: showCaller,
-          builder: (_, show, _) => show
-              ? Builder(
-                  builder: (context) {
-                    callerContext = context;
-                    return const Scaffold(body: Text('caller'));
-                  },
-                )
-              : const Scaffold(body: Text('caller disposed')),
+      ProviderScope(
+        child: HostApp(
+          builder: (context, child) => wrapAppScopes(context, child!),
+          home: Navigator(
+            observers: [observer],
+            onGenerateRoute: (_) => HostPageRoute<void>(
+              builder: (_) => ValueListenableBuilder<bool>(
+                valueListenable: showCaller,
+                builder: (_, show, _) => show
+                    ? Builder(
+                        builder: (context) {
+                          callerContext = context;
+                          return const DickServiceScaffold(
+                            title: 'Fixture',
+                            body: Text('caller'),
+                          );
+                        },
+                      )
+                    : const DickServiceScaffold(
+                        title: 'Fixture',
+                        body: Text('caller disposed'),
+                      ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -564,19 +553,29 @@ void main() {
     late Future<void> paymentResult;
     var completed = false;
     await tester.pumpWidget(
-      MaterialApp(
-        navigatorObservers: [observer],
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () {
-                paymentResult = openDickServicePaymentPage(
-                  context,
-                  checkout: DickServiceCheckout.html('<p>offline opener</p>'),
-                  tradeNo: 'live-context',
-                ).then((_) => completed = true);
-              },
-              child: const Text('open payment'),
+      ProviderScope(
+        child: HostApp(
+          builder: (context, child) => wrapAppScopes(context, child!),
+          home: Navigator(
+            observers: [observer],
+            onGenerateRoute: (_) => HostPageRoute<void>(
+              builder: (_) => Builder(
+                builder: (context) => DickServiceScaffold(
+                  title: 'Fixture',
+                  body: TextButton(
+                    onPressed: () {
+                      paymentResult = openDickServicePaymentPage(
+                        context,
+                        checkout: DickServiceCheckout.html(
+                          '<p>offline opener</p>',
+                        ),
+                        tradeNo: 'live-context',
+                      ).then((_) => completed = true);
+                    },
+                    child: const Text('open payment'),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -585,7 +584,7 @@ void main() {
     await tester.tap(find.text('open payment'));
     await tester.pumpAndSettle();
     expect(observer.pushes, hasLength(2));
-    expect(observer.pushes.last, isA<MaterialPageRoute<void>>());
+    expect(observer.pushes.last, isA<CardPageRoute<void>>());
     expect(find.text('订单号：live-context'), findsOneWidget);
     expect(platform.controller.html, '<p>offline opener</p>');
     expect(completed, isFalse);
@@ -599,3 +598,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 }
+
+Finder findGlyph(Glyph glyph) => find.byWidgetPredicate(
+  (widget) => widget is GlyphIcon && widget.glyph == glyph,
+);

@@ -1,4 +1,4 @@
-package main
+package core
 
 // Standalone codec only: nothing in this file dispatches a method or installs a
 // transport/listener. Mode is supplied by an authorized endpoint, never sniffed.
@@ -171,7 +171,7 @@ func legacyValidateParams(method string, obj map[string]json.RawMessage, args []
 	case "initClash":
 		target = &InitParams{}
 	case "setupConfig":
-		target = &SetupParams{}
+		target = &legacySetupParams{}
 	case "updateConfig":
 		target = &UpdateParams{}
 		for _, key := range []string{"authentication", "geo-auto-update", "geo-update-interval"} {
@@ -186,7 +186,7 @@ func legacyValidateParams(method string, obj map[string]json.RawMessage, args []
 		target = &TestDelayParams{}
 		required = []string{"proxy-name", "test-url", "timeout"}
 	case "sideLoadExternalProvider":
-		target = &SideLoadParams{}
+		target = &legacySideLoadParams{}
 		required = []string{"providerName", "data"}
 	case "updateGeoData":
 		return nil // Existing Geo owner validates semantics. No reinvention here.
@@ -453,4 +453,13 @@ func legacyStrictJSON(b []byte) error {
 		return errors.New("trailing JSON")
 	}
 	return nil
+}
+
+type legacySetupParams struct {
+	SelectedMap map[string]string `json:"selected-map"`
+	TestURL     string            `json:"test-url"`
+}
+type legacySideLoadParams struct {
+	ProviderName string `json:"providerName"`
+	Data         string `json:"data"`
 }

@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 
 import 'package:fl_clash/common/dick_service_api.dart';
@@ -6,12 +7,16 @@ import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/pages/dick_service/payment_webview.dart';
 import 'package:fl_clash/pages/dick_service/shop.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/pages/dick_service/_common.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // Platform test double uses the existing transitive plugin interface; no fetch.
 // ignore: depend_on_referenced_packages
 import 'package:webview_flutter_platform_interface/webview_flutter_platform_interface.dart';
+
+import '../helpers/test_app.dart';
 
 class _Controller extends PlatformWebViewController {
   _Controller(super.params) : super.implementation();
@@ -152,7 +157,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tester.pumpWidget(MaterialApp(home: DickServiceShopPage(api: api)));
+    await tester.pumpWidget(
+      TestApp(wrapInProviderScope: true, child: DickServiceShopPage(api: api)),
+    );
     await settle();
     await tester.tap(find.text('创建订单并打开支付'));
     await settle();
@@ -160,28 +167,32 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '创建订单并打开支付').last);
     await settle();
     expect(find.text('订单支付'), findsOneWidget);
-    expect(find.byType(BottomSheet, skipOffstage: false), findsOneWidget);
+    expect(find.textContaining('当前选择：', skipOffstage: false), findsOneWidget);
     expect(platform.controller.html, '<p>offline fixture</p>');
     await tester.pageBack();
     await settle();
     expect(find.text('订单支付'), findsNothing);
-    expect(find.byType(BottomSheet, skipOffstage: false), findsNothing);
+    expect(find.textContaining('当前选择：', skipOffstage: false), findsNothing);
     expect(find.widgetWithText(FilledButton, '创建订单并打开支付'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   Future<void> open(WidgetTester tester, {bool html = false}) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () => openDickServicePaymentPage(
-                context,
-                checkout: html
-                    ? DickServiceCheckout.html('<p>fixture</p>')
-                    : DickServiceCheckout.url('https://fixture.invalid/pay'),
+      ProviderScope(
+        child: HostApp(
+          builder: (context, child) => wrapAppScopes(context, child!),
+          home: Builder(
+            builder: (context) => DickServiceScaffold(
+              title: 'Fixture',
+              body: TextButton(
+                onPressed: () => openDickServicePaymentPage(
+                  context,
+                  checkout: html
+                      ? DickServiceCheckout.html('<p>fixture</p>')
+                      : DickServiceCheckout.url('https://fixture.invalid/pay'),
+                ),
+                child: const Text('open'),
               ),
-              child: const Text('open'),
             ),
           ),
         ),

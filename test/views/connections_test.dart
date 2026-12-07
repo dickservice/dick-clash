@@ -1,16 +1,26 @@
-import 'package:fl_clash/common/common.dart';
+import 'dart:async';
+
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/state.dart';
-import 'package:fl_clash/views/connection/connections.dart';
-import 'package:fl_clash/widgets/null_status.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/views/connection/requests.dart';
+import 'package:fl_clash/widgets/record.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../helpers/core_connections.dart';
+import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 
@@ -24,6 +34,7 @@ TrackerInfo _tracker({
   int upload = 0,
   int download = 0,
   DateTime? start,
+  bool mitm = false,
 }) {
   return TrackerInfo(
     id: id,
@@ -36,6 +47,7 @@ TrackerInfo _tracker({
       destinationIP: '1.1.1.1',
       destinationPort: '443',
       process: process,
+      mitm: mitm,
     ),
     chains: chains,
     rule: 'DOMAIN',
@@ -51,24 +63,27 @@ void main() {
 
   setUpAll(() {
     core = MockCoreHandlerInterface();
-    CoreController.resetInstance();
-    CoreController.test(core);
   });
-
-  tearDownAll(CoreController.resetInstance);
 
   setUp(() {
     reset(core);
     container = ProviderContainer(
-      overrides: [profilesProvider.overrideWith(TestProfiles.new)],
+      overrides: [
+        profilesProvider.overrideWith(TestProfiles.new),
+        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+      ],
     );
     globalState.container = container;
+    container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
   });
 
   tearDown(() => container.dispose());
 
-  Future<void> pumpConnections(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1400, 1000);
+  Future<void> pumpConnections(
+    WidgetTester tester, {
+    double width = 1400,
+  }) async {
+    tester.view.physicalSize = Size(width, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -76,11 +91,16 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const TestApp(child: ConnectionsView()),
+        child: const TestApp(child: RequestsView()),
       ),
     );
     await tester.pump();
     await tester.pump();
+  }
+
+  Future<void> pumpSettled(WidgetTester tester) async {
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(commonDuration);
   }
 
   Future<void> teardownView(WidgetTester tester) async {
@@ -91,7 +111,7 @@ void main() {
   testWidgets('shows the empty state when core reports no connections', (
     tester,
   ) async {
-    when(core.getConnections).thenAnswer((_) async => const <TrackerInfo>[]);
+    whenConnections<ConnectionPoll>(core, () async => const <TrackerInfo>[]);
 
     await pumpConnections(tester);
 
@@ -101,17 +121,79 @@ void main() {
     await teardownView(tester);
   });
 
+  testWidgets('lists a connection the Core reports that no event told of', (
+    tester,
+  ) async {
+    final pending = Completer<List<TrackerInfo>>();
+    whenConnections<ConnectionPoll>(core, () => pending.future);
+
+    await pumpConnections(tester);
+    expect(find.textContaining('alpha.test'), findsNothing);
+
+    pending.complete([_tracker(id: 'a', host: 'alpha.test')]);
+    await tester.pump();
+    await pumpSettled(tester);
+
+    expect(find.byType(NullStatus), findsNothing);
+    expect(find.textContaining('alpha.test'), findsWidgets);
+    expect(tester.takeException(), null);
+
+    await teardownView(tester);
+  });
+
+  testWidgets('shows the connections it holds while its page is pushed in', (
+    tester,
+  ) async {
+    whenConnections<ConnectionPoll>(
+      core,
+      () async => [_tracker(id: 'a', host: 'alpha.test')],
+    );
+    container
+        .read(requestsProvider.notifier)
+        .addRequest(_tracker(id: 'a', host: 'alpha.test'));
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: TestApp(
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(
+                context,
+              ).push(HostPageRoute<void>(builder: (_) => const RequestsView())),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final route = ModalRoute.of(tester.element(find.byType(RequestsView)))!;
+    expect(route.animation!.isAnimating, isTrue);
+    expect(find.textContaining('alpha.test'), findsWidgets);
+
+    await teardownView(tester);
+  });
+
   testWidgets('renders one row per reported connection', (tester) async {
-    when(core.getConnections).thenAnswer(
-      (_) async => [
+    whenConnections<ConnectionPoll>(
+      core,
+      () async => [
         _tracker(id: 'a', host: 'alpha.test'),
         _tracker(id: 'b', host: 'beta.test'),
       ],
     );
 
     await pumpConnections(tester);
-    await tester.pump(commonDuration);
-    await tester.pump(commonDuration);
+    await pumpSettled(tester);
 
     expect(find.byType(NullStatus), findsNothing);
     expect(find.textContaining('alpha.test'), findsWidgets);
@@ -121,35 +203,150 @@ void main() {
     await teardownView(tester);
   });
 
-  testWidgets('orders rows by total traffic, then newest first', (
+  testWidgets('lists the newest connection first, whatever its traffic', (
     tester,
   ) async {
-    when(core.getConnections).thenAnswer(
-      (_) async => [
-        _tracker(id: 'a', host: 'alpha.test', download: 100),
-        _tracker(id: 'b', host: 'beta.test', upload: 300, download: 300),
+    whenConnections<ConnectionPoll>(
+      core,
+      () async => [
+        _tracker(id: 'a', host: 'alpha.test', download: 900),
+        _tracker(
+          id: 'b',
+          host: 'beta.test',
+          download: 100,
+          start: DateTime.utc(2026, 2),
+        ),
         _tracker(
           id: 'c',
           host: 'gamma.test',
-          download: 100,
-          start: DateTime.utc(2026, 2),
+          download: 300,
+          start: DateTime.utc(2026, 3),
         ),
       ],
     );
 
-    await pumpConnections(tester);
+    for (final width in [1400.0, 600.0]) {
+      await pumpConnections(tester, width: width);
+      await pumpSettled(tester);
 
-    double topOf(String host) =>
-        tester.getTopLeft(find.textContaining(host).first).dy;
-    expect(topOf('beta.test'), lessThan(topOf('gamma.test')));
-    expect(topOf('gamma.test'), lessThan(topOf('alpha.test')));
+      double topOf(String host) =>
+          tester.getTopLeft(find.textContaining(host).first).dy;
+      expect(
+        topOf('gamma.test'),
+        lessThan(topOf('beta.test')),
+        reason: '$width',
+      );
+      expect(
+        topOf('beta.test'),
+        lessThan(topOf('alpha.test')),
+        reason: '$width',
+      );
+    }
     expect(tester.takeException(), null);
 
     await teardownView(tester);
   });
 
+  testWidgets('a wide page closes a row from its menu and keeps the rows '
+      'where they are', (tester) async {
+    var connections = [
+      _tracker(id: 'a', host: 'alpha.test', chains: const ['Tokyo', 'Proxy']),
+      _tracker(id: 'b', host: 'beta.test'),
+    ];
+    whenConnections<ConnectionPoll>(core, () async => connections);
+    when(() => core.closeConnection(any())).thenAnswer((_) async {});
+
+    await pumpConnections(tester);
+    await pumpSettled(tester);
+
+    expect(find.byType(TrackerInfoItem), findsNWidgets(2));
+
+    double topOf(String host) =>
+        tester.getTopLeft(find.textContaining(host).first).dy;
+    final alphaTop = topOf('alpha.test');
+    final betaTop = topOf('beta.test');
+
+    await tester.longPress(find.textContaining('alpha.test').first);
+    await tester.pumpAndSettle();
+    connections = [connections.last];
+    await tester.tap(find.text('Close connection'));
+    await tester.pumpAndSettle();
+
+    verify(() => core.closeConnection('a')).called(1);
+    await pumpSettled(tester);
+    expect(container.read(requestsProvider)['a']!.isActive, isFalse);
+    expect(topOf('alpha.test'), alphaTop);
+    expect(topOf('beta.test'), betaTop);
+    expect(tester.takeException(), null);
+
+    await teardownView(tester);
+  });
+
+  if (rsFeature) {
+    testWidgets('a row marks a decrypted connection', (tester) async {
+      whenConnections<ConnectionPoll>(
+        core,
+        () async => [
+          _tracker(id: 'a', host: 'alpha.test', mitm: true),
+          _tracker(id: 'b', host: 'beta.test'),
+        ],
+      );
+
+      await pumpConnections(tester, width: 900);
+      await pumpSettled(tester);
+
+      expect(find.byType(TrackerInfoItem), findsNWidgets(2));
+      final label = find.widgetWithText(RecordLabel, 'MITM');
+      expect(label, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: label,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is TrackerInfoItem && widget.trackerInfo.id == 'a',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), null);
+
+      await teardownView(tester);
+    });
+  }
+
+  testWidgets('the menu closes every open connection once that is confirmed', (
+    tester,
+  ) async {
+    whenConnections<ConnectionPoll>(
+      core,
+      () async => [_tracker(id: 'a', host: 'alpha.test')],
+    );
+    when(() => core.closeConnections()).thenAnswer((_) async {});
+
+    await pumpConnections(tester, width: 600);
+    await pumpSettled(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byGlyph(AppGlyphs.more),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close all active connections'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Close'));
+    await tester.pumpAndSettle();
+
+    verify(() => core.closeConnections()).called(1);
+
+    await teardownView(tester);
+  });
+
   testWidgets('keeps the empty state when core throws', (tester) async {
-    when(core.getConnections).thenThrow(StateError('core down'));
+    whenConnections<ConnectionPoll>(
+      core,
+      () async => throw StateError('core down'),
+    );
 
     await pumpConnections(tester);
 
@@ -159,8 +356,36 @@ void main() {
     await teardownView(tester);
   });
 
+  testWidgets('a late snapshot closes only the connections opened before it '
+      'was asked for', (tester) async {
+    final pending = Completer<List<TrackerInfo>>();
+    whenConnections<ConnectionPoll>(core, () => pending.future);
+    final requests = container.read(requestsProvider.notifier);
+    requests.addRequest(
+      _tracker(
+        id: 'before',
+        start: DateTime.now().subtract(const Duration(seconds: 5)),
+      ),
+    );
+
+    await pumpConnections(tester);
+    requests.addRequest(_tracker(id: 'after', start: DateTime.now()));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 1100)),
+    );
+    pending.complete(const []);
+    await tester.pump();
+    await tester.pump();
+
+    final log = container.read(requestsProvider);
+    expect(log['before']!.isActive, isFalse);
+    expect(log['after']!.isActive, isTrue);
+
+    await teardownView(tester);
+  });
+
   testWidgets('stops polling once the view is disposed', (tester) async {
-    when(core.getConnections).thenAnswer((_) async => const <TrackerInfo>[]);
+    whenConnections<ConnectionPoll>(core, () async => const <TrackerInfo>[]);
 
     await pumpConnections(tester);
     await teardownView(tester);
@@ -168,6 +393,6 @@ void main() {
 
     await tester.pump(const Duration(seconds: 3));
 
-    verifyNever(core.getConnections);
+    verifyNever(() => core.getConnectionsWith<ConnectionPoll>(any()));
   });
 }

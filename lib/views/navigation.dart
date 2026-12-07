@@ -2,8 +2,8 @@ import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/pages/pages.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/views/views.dart';
-import 'package:material_ui/material_ui.dart';
 
 class Navigation implements NavigationPort {
   static Navigation? _instance;
@@ -12,87 +12,75 @@ class Navigation implements NavigationPort {
   List<NavigationItem> getItems({
     bool openLogs = false,
     bool hasProxies = false,
+    bool capturing = false,
   }) {
     return [
       NavigationItem(
-        icon: const Icon(Icons.account_circle),
+        glyph: AppGlyphs.account,
         label: PageLabel.dickServiceMine,
         builder: (_) => const DickServiceMinePage(),
         modes: [NavigationItemMode.desktop, NavigationItemMode.more],
       ),
       NavigationItem(
-        icon: const Icon(Icons.shopping_bag),
+        glyph: AppGlyphs.resources,
         label: PageLabel.dickServiceShop,
         builder: (_) => const DickServiceShopPage(),
         modes: [NavigationItemMode.desktop, NavigationItemMode.more],
       ),
       NavigationItem(
-        icon: const Icon(Icons.receipt_long),
+        glyph: AppGlyphs.profiles,
         label: PageLabel.dickServiceOrders,
         builder: (_) => const DickServiceOrdersPage(),
         modes: [NavigationItemMode.desktop, NavigationItemMode.more],
       ),
       NavigationItem(
-        icon: const Icon(Icons.support_agent),
+        glyph: AppGlyphs.info,
         label: PageLabel.dickServiceTickets,
         builder: (_) => const DickServiceTicketsPage(),
         modes: [NavigationItemMode.desktop, NavigationItemMode.more],
       ),
       NavigationItem(
-        keep: false,
-        icon: const Icon(Icons.space_dashboard),
+        glyph: AppGlyphs.dashboard,
         label: PageLabel.dashboard,
-        builder: (_) =>
-            const DashboardView(key: GlobalObjectKey(PageLabel.dashboard)),
+        builder: (_) => const DashboardView(),
       ),
       NavigationItem(
-        icon: const Icon(Icons.article),
+        glyph: AppGlyphs.proxies,
         label: PageLabel.proxies,
-        builder: (_) =>
-            const ProxiesView(key: GlobalObjectKey(PageLabel.proxies)),
+        builder: (_) => const ProxiesView(),
         modes: hasProxies
             ? [NavigationItemMode.mobile, NavigationItemMode.desktop]
             : [],
       ),
       NavigationItem(
-        icon: const Icon(Icons.folder),
-        label: PageLabel.profiles,
-        builder: (_) =>
-            const ProfilesView(key: GlobalObjectKey(PageLabel.profiles)),
-      ),
-      NavigationItem(
-        icon: const Icon(Icons.view_timeline),
+        glyph: AppGlyphs.requests,
         label: PageLabel.requests,
-        builder: (_) =>
-            const RequestsView(key: GlobalObjectKey(PageLabel.requests)),
-        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
+        builder: (_) => const RequestsView(),
+        modes: capturing
+            ? [NavigationItemMode.desktop, NavigationItemMode.mobile]
+            : [NavigationItemMode.desktop, NavigationItemMode.moreFull],
       ),
       NavigationItem(
-        icon: const Icon(Icons.ballot),
-        label: PageLabel.connections,
-        builder: (_) =>
-            const ConnectionsView(key: GlobalObjectKey(PageLabel.connections)),
-        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
+        glyph: AppGlyphs.profiles,
+        label: PageLabel.profiles,
+        builder: (_) => const ProfilesView(),
       ),
       NavigationItem(
-        icon: const Icon(Icons.storage),
+        glyph: AppGlyphs.resources,
         label: PageLabel.resources,
-        builder: (_) =>
-            const ResourcesView(key: GlobalObjectKey(PageLabel.resources)),
+        builder: (_) => const ResourcesView(),
         modes: [NavigationItemMode.more],
       ),
       NavigationItem(
-        icon: const Icon(Icons.adb),
+        glyph: AppGlyphs.logs,
         label: PageLabel.logs,
-        builder: (_) => const LogsView(key: GlobalObjectKey(PageLabel.logs)),
-        modes: openLogs
-            ? [NavigationItemMode.desktop, NavigationItemMode.more]
-            : [],
+        builder: (_) => const LogsView(),
+        modes: openLogs ? [NavigationItemMode.more] : [],
       ),
       NavigationItem(
-        icon: const Icon(Icons.construction),
+        glyph: AppGlyphs.tools,
         label: PageLabel.tools,
-        builder: (_) => const ToolsView(key: GlobalObjectKey(PageLabel.tools)),
+        builder: (_) => const ToolsView(),
         modes: [NavigationItemMode.desktop, NavigationItemMode.mobile],
       ),
     ];

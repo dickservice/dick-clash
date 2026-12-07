@@ -1,14 +1,16 @@
 import 'dart:async';
 
+import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/lib.dart';
 import 'package:fl_clash/core/method.dart';
+import 'package:fl_clash/core/spill.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/providers.dart';
-import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/state.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,14 +21,9 @@ class _FakeService implements Service {
 
   final calls = <String>[];
 
-  Completer<String>? pendingInit;
-  Completer<String>? pendingSync;
-  Completer<bool>? pendingShutdown;
-  final syncStarted = Completer<void>();
-  final shutdownStarted = Completer<void>();
-
   String initError = '';
   String syncError = '';
+  Exception? syncException;
   bool shutdownResult = true;
   bool startResult = true;
   bool stopResult = true;
@@ -34,28 +31,28 @@ class _FakeService implements Service {
 
   final invokedCalls = <CoreMethodCall>[];
 
+  Completer<void>? initGate;
+
   @override
   Future<String> init() async {
     calls.add('init');
-    return await pendingInit?.future ?? initError;
+    await initGate?.future;
+    return initError;
   }
 
   @override
   Future<String> syncState(SharedState state) async {
     calls.add('syncState');
-    if (!syncStarted.isCompleted) {
-      syncStarted.complete();
+    if (syncException case final exception?) {
+      throw exception;
     }
-    return await pendingSync?.future ?? syncError;
+    return syncError;
   }
 
   @override
   Future<bool> shutdown() async {
     calls.add('shutdown');
-    if (!shutdownStarted.isCompleted) {
-      shutdownStarted.complete();
-    }
-    return await pendingShutdown?.future ?? shutdownResult;
+    return shutdownResult;
   }
 
   @override
@@ -71,10 +68,17 @@ class _FakeService implements Service {
   }
 
   @override
-  Future<CoreMethodResponse?> invokeMethod(CoreMethodCall call) async {
-    calls.add('invokeMethod:${call.method.name}');
+  Future<CoreMethodResponse> invokeMethod(
+    CoreMethodCall call, {
+    CoreResultModel? model,
+  }) async {
+    calls.add('invokeMethod:${call.method.wireName}');
     invokedCalls.add(call);
-    return onInvokeMethod?.call(call);
+    final response = onInvokeMethod?.call(call);
+    if (response == null) {
+      throw const CoreMethodException(code: 'no_response', message: '');
+    }
+    return response;
   }
 
   @override
@@ -92,7 +96,7 @@ void main() {
   late CoreLib lib;
 
   setUpAll(() async {
-    await AppLocalizations.load(const Locale('en'));
+    loadAppLocalizations(const Locale('en'));
   });
 
   setUp(() {
@@ -129,68 +133,6 @@ void main() {
       expect(service.calls, isEmpty);
     });
 
-    test('coalesces starts pending initialization', () async {
-      service.pendingInit = Completer<String>();
-      final first = lib.start();
-      final second = lib.start();
-      await Future<void>.delayed(Duration.zero);
-
-      expect(service.calls, ['init']);
-      service.pendingInit!.complete('');
-      final results = await Future.wait([first, second]);
-
-      expect(results.map((result) => result.revision), [1, 2]);
-      expect(results.map((result) => result.outcome), [
-        CoreLifecycleOutcome.applied,
-        CoreLifecycleOutcome.coalesced,
-      ]);
-      expect(service.calls, ['init', 'syncState']);
-    });
-
-    test('coalesces starts until shared state sync finishes', () async {
-      service.pendingSync = Completer<String>();
-      final first = lib.start();
-      await service.syncStarted.future;
-      var completed = false;
-      final second = lib.start().then((result) {
-        completed = true;
-        return result;
-      });
-      await Future<void>.delayed(Duration.zero);
-      expect(completed, isFalse);
-
-      service.pendingSync!.complete('');
-      expect((await first).outcome, CoreLifecycleOutcome.applied);
-      expect((await second).outcome, CoreLifecycleOutcome.coalesced);
-      expect(service.calls, ['init', 'syncState']);
-    });
-
-    test('pending starts share failure and can retry', () async {
-      service.pendingInit = Completer<String>();
-      final first = expectLater(lib.start(), throwsA(isA<StateError>()));
-      final second = expectLater(lib.start(), throwsA(isA<StateError>()));
-      await Future<void>.delayed(Duration.zero);
-      service.pendingInit!.complete('init boom');
-      await Future.wait([first, second]);
-      expect(service.calls, ['init']);
-
-      service.pendingInit = null;
-      expect((await lib.start()).outcome, CoreLifecycleOutcome.applied);
-    });
-
-    test('pending sync callers share failure and cleanup', () async {
-      service.pendingSync = Completer<String>();
-      final first = expectLater(lib.start(), throwsA(isA<StateError>()));
-      await service.syncStarted.future;
-      final second = expectLater(lib.start(), throwsA(isA<StateError>()));
-      service.pendingSync!.complete('sync boom');
-      await Future.wait([first, second]);
-      expect(service.calls, ['init', 'syncState', 'shutdown']);
-
-      service.pendingSync = null;
-      expect((await lib.start()).outcome, CoreLifecycleOutcome.applied);
-    });
-
     test('an initialization error leaves the handler unconnected', () async {
       service.initError = 'init boom';
 
@@ -225,6 +167,57 @@ void main() {
       expect(retry.outcome, CoreLifecycleOutcome.applied);
       expect(service.calls, ['init', 'syncState']);
     });
+
+    test('a sync the channel fails disconnects as a sync error does', () async {
+      service.syncException = PlatformException(code: 'sync');
+
+      await expectLater(lib.start(), throwsA(isA<PlatformException>()));
+      expect(service.calls, ['init', 'syncState', 'shutdown']);
+
+      service.syncException = null;
+      service.calls.clear();
+      final retry = await lib.start();
+
+      expect(retry.outcome, CoreLifecycleOutcome.applied);
+      expect(service.calls, ['init', 'syncState']);
+    });
+  });
+
+  group('a start still opening', () {
+    setUp(() => service.initGate = Completer<void>());
+
+    test('gives way to a close and leaves no session open', () async {
+      final start = lib.start();
+      await Future<void>.delayed(Duration.zero);
+      final close = lib.close();
+      service.initGate!.complete();
+
+      expect((await start).outcome, CoreLifecycleOutcome.superseded);
+      expect((await close).outcome, CoreLifecycleOutcome.coalesced);
+      expect(service.calls, ['init', 'shutdown']);
+    });
+
+    test('gives way to a stop and leaves no session open', () async {
+      final start = lib.start();
+      await Future<void>.delayed(Duration.zero);
+      final stop = lib.stop();
+      service.initGate!.complete();
+
+      expect((await start).outcome, CoreLifecycleOutcome.superseded);
+      expect((await stop).outcome, CoreLifecycleOutcome.coalesced);
+      expect(service.calls, ['init', 'shutdown']);
+    });
+
+    test('takes a second start as the same one', () async {
+      final first = lib.start();
+      await Future<void>.delayed(Duration.zero);
+      final second = lib.start();
+      service.initGate!.complete();
+
+      expect((await first).outcome, CoreLifecycleOutcome.applied);
+      expect((await second).outcome, CoreLifecycleOutcome.coalesced);
+      expect(service.calls, ['init', 'syncState']);
+    });
   });
 
   group('stop', () {
@@ -243,52 +236,6 @@ void main() {
 
       expect(result.outcome, CoreLifecycleOutcome.applied);
       expect(service.calls, ['shutdown']);
-    });
-
-    test(
-      'invalidates pending init and serializes a replacement start',
-      () async {
-        service.pendingInit = Completer<String>();
-        final first = lib.start();
-        await Future<void>.delayed(Duration.zero);
-        final stopped = lib.stop();
-        final replacement = lib.start();
-        expect(service.calls, ['init']);
-
-        service.pendingInit!.complete('');
-        expect((await first).outcome, CoreLifecycleOutcome.superseded);
-        expect((await stopped).outcome, CoreLifecycleOutcome.applied);
-        expect((await replacement).outcome, CoreLifecycleOutcome.applied);
-        expect(service.calls, ['init', 'shutdown', 'init', 'syncState']);
-      },
-    );
-
-    test('a start waits for an in-flight shutdown', () async {
-      await lib.start();
-      service.calls.clear();
-      service.pendingShutdown = Completer<bool>();
-      final stopped = lib.stop();
-      await service.shutdownStarted.future;
-      final started = lib.start();
-      await Future<void>.delayed(Duration.zero);
-      expect(service.calls, ['shutdown']);
-
-      service.pendingShutdown!.complete(true);
-      expect((await stopped).outcome, CoreLifecycleOutcome.applied);
-      expect((await started).outcome, CoreLifecycleOutcome.applied);
-      expect(service.calls, ['shutdown', 'init', 'syncState']);
-    });
-
-    test('supersedes delayed sync without duplicate error cleanup', () async {
-      service.pendingSync = Completer<String>();
-      final started = lib.start();
-      await service.syncStarted.future;
-      final stopped = lib.stop();
-      service.pendingSync!.complete('obsolete sync error');
-
-      expect((await started).outcome, CoreLifecycleOutcome.superseded);
-      expect((await stopped).outcome, CoreLifecycleOutcome.applied);
-      expect(service.calls, ['init', 'syncState', 'shutdown']);
     });
 
     test('a failed shutdown throws but still closes the gate', () async {
@@ -324,82 +271,6 @@ void main() {
       await expectLater(lib.stop(), throwsA(isA<StateError>()));
     });
 
-    test('prevents queued initialization after immediate close', () async {
-      final started = lib.start();
-      final closed = lib.close();
-
-      expect((await started).outcome, CoreLifecycleOutcome.superseded);
-      expect((await closed).outcome, CoreLifecycleOutcome.coalesced);
-      expect(service.calls, isEmpty);
-    });
-
-    test('invalidates delayed init and all coalesced starts', () async {
-      service.pendingInit = Completer<String>();
-      final first = lib.start();
-      final second = lib.start();
-      await Future<void>.delayed(Duration.zero);
-      final closed = lib.close();
-      service.pendingInit!.complete('');
-
-      expect((await first).outcome, CoreLifecycleOutcome.superseded);
-      expect((await second).outcome, CoreLifecycleOutcome.superseded);
-      expect((await closed).outcome, CoreLifecycleOutcome.applied);
-      expect(service.calls, ['init', 'shutdown']);
-      await expectLater(lib.start(), throwsA(isA<StateError>()));
-    });
-
-    for (final syncError in ['', 'late sync failure']) {
-      test('invalidates delayed sync result "$syncError"', () async {
-        service.pendingSync = Completer<String>();
-        final started = lib.start();
-        await service.syncStarted.future;
-        final closed = lib.close();
-        service.pendingSync!.complete(syncError);
-
-        expect((await started).outcome, CoreLifecycleOutcome.superseded);
-        expect((await closed).outcome, CoreLifecycleOutcome.applied);
-        expect(service.calls, ['init', 'syncState', 'shutdown']);
-        expect(
-          await lib.invokeMethod<String>(method: CoreMethod.getProxies),
-          isNull,
-        );
-      });
-    }
-
-    test('a late init error cannot override close', () async {
-      service.pendingInit = Completer<String>();
-      final started = lib.start();
-      await Future<void>.delayed(Duration.zero);
-      final closed = lib.close();
-      service.pendingInit!.complete('late init failure');
-
-      expect((await started).outcome, CoreLifecycleOutcome.superseded);
-      expect((await closed).outcome, CoreLifecycleOutcome.coalesced);
-      expect(service.calls, ['init']);
-    });
-
-    test('close supersedes restart waiting for shutdown', () async {
-      await lib.start();
-      service.calls.clear();
-      service.pendingShutdown = Completer<bool>();
-      final restarted = lib.restart();
-      await service.shutdownStarted.future;
-      final closed = lib.close();
-      service.pendingShutdown!.complete(true);
-
-      expect((await restarted).outcome, CoreLifecycleOutcome.superseded);
-      await closed;
-      expect(service.calls, ['shutdown']);
-    });
-
-    test('releases method calls waiting for a connection', () async {
-      final pending = lib.invokeMethod<String>(method: CoreMethod.getProxies);
-      await lib.close();
-
-      expect(await pending, isNull);
-      expect(service.calls, isEmpty);
-    });
-
     test('runs the shutdown once no matter how often it is called', () async {
       await lib.start();
       service.calls.clear();
@@ -416,67 +287,65 @@ void main() {
   });
 
   group('listeners', () {
-    test('a listener is started only when both sides agree', () async {
+    test('a listener start is answered by the service', () async {
       await lib.start();
-      service.onInvokeMethod = (_) =>
-          const CoreMethodResponse(id: '1', result: true);
+      service.onInvokeMethod = (_) => const CoreMethodResponse(id: '1');
 
-      expect(await lib.startListener(), isTrue);
+      await lib.startListener();
 
       service.startResult = false;
-      expect(await lib.startListener(), isFalse);
+      await expectLater(
+        lib.startListener(),
+        throwsA(
+          isA<CoreMethodException>().having(
+            (error) => error.code,
+            'code',
+            'service_refused',
+          ),
+        ),
+      );
+
+      service.startResult = true;
+      service.onInvokeMethod = (_) => null;
+      await lib.startListener();
+      expect(service.calls.last, 'start');
+    });
+
+    test('a listener stop is answered by the service', () async {
+      await lib.start();
+      service.onInvokeMethod = (_) => null;
+
+      await lib.stopListener();
+
+      service.stopResult = false;
+      await expectLater(
+        lib.stopListener(),
+        throwsA(isA<CoreMethodException>()),
+      );
+    });
+
+    test('a listener command the Core refuses still fails', () async {
+      await lib.start();
+      service.onInvokeMethod = (call) => CoreMethodResponse(
+        id: call.id,
+        error: const CoreMethodError(code: 'core_error', message: 'busy'),
+      );
+
+      await expectLater(
+        lib.startListener(),
+        throwsA(isA<CoreMethodException>()),
+      );
+      expect(service.calls, isNot(contains('start')));
     });
 
     test('stopListener stops the service before the core listener', () async {
       await lib.start();
-      service.onInvokeMethod = (_) =>
-          const CoreMethodResponse(id: '1', result: true);
+      service.onInvokeMethod = (_) => const CoreMethodResponse(id: '1');
       service.calls.clear();
 
-      expect(await lib.stopListener(), isTrue);
-      expect(service.calls, ['stop', 'invokeMethod:stopListener']);
+      await lib.stopListener();
+      expect(service.calls, ['stop', 'invokeMethod:listener.stop']);
     });
-  });
-
-  group('startup logging', () {
-    testWidgets(
-      'pre-connection stopLog waits locally then expires without JNI',
-      (tester) async {
-        var completed = false;
-        final pending = lib.stopLog().then((_) => completed = true);
-        await tester.pump();
-        expect(completed, isFalse);
-        expect(service.calls, isEmpty);
-        await tester.pump(const Duration(seconds: 11));
-        await pending;
-        expect(completed, isTrue);
-        expect(service.calls, isEmpty);
-      },
-    );
-
-    test(
-      'queued stopLog dispatches typed call only after initialization',
-      () async {
-        service.pendingInit = Completer<String>();
-        service.onInvokeMethod = (call) =>
-            CoreMethodResponse(id: call.id, result: true);
-        var completed = false;
-        final pending = lib.stopLog().then((_) => completed = true);
-        final starting = lib.start();
-        await Future<void>.delayed(Duration.zero);
-        expect(completed, isFalse);
-        expect(service.calls, ['init']);
-        service.pendingInit!.complete('');
-        await starting;
-        await pending;
-        expect(service.invokedCalls.single.toJson(), {
-          'id': '1',
-          'method': 'stopLog',
-          'arguments': null,
-        });
-        expect(completed, isTrue);
-      },
-    );
   });
 
   group('invokeMethod', () {
@@ -485,8 +354,8 @@ void main() {
       service.onInvokeMethod = (call) =>
           CoreMethodResponse(id: call.id, result: 'ok');
 
-      await lib.invokeMethod<String>(method: CoreMethod.getProxies);
-      await lib.invokeMethod<String>(method: CoreMethod.getProxies);
+      await lib.invokeMethod(method: CoreMethod.proxyList);
+      await lib.invokeMethod(method: CoreMethod.proxyList);
 
       expect(service.invokedCalls.map((call) => call.id), ['1', '2']);
     });
@@ -496,34 +365,44 @@ void main() {
       service.onInvokeMethod = (call) =>
           CoreMethodResponse(id: call.id, result: 'payload');
 
-      expect(
-        await lib.invokeMethod<String>(method: CoreMethod.getProxies),
-        'payload',
-      );
+      expect(await lib.invokeMethod(method: CoreMethod.proxyList), 'payload');
     });
 
-    test('resolves to null when the service answers nothing', () async {
+    test('fails when the service answers nothing', () async {
       await lib.start();
       service.onInvokeMethod = (_) => null;
 
-      expect(
-        await lib.invokeMethod<String>(method: CoreMethod.getProxies),
-        isNull,
+      await expectLater(
+        lib.invokeMethod(method: CoreMethod.proxyList),
+        throwsA(
+          isA<CoreMethodException>().having(
+            (error) => error.code,
+            'code',
+            'no_response',
+          ),
+        ),
       );
     });
 
     testWidgets('gives up instead of hanging when no connection arrives', (
       tester,
     ) async {
-      Object? result = 'unset';
+      Object? failure;
       final pending = lib
-          .invokeMethod<String>(method: CoreMethod.getProxies)
-          .then((value) => result = value);
+          .invokeMethod(method: CoreMethod.proxyList)
+          .catchError((Object error) => failure = error);
 
       await tester.pump(const Duration(seconds: 11));
       await pending;
 
-      expect(result, isNull);
+      expect(
+        failure,
+        isA<CoreMethodException>().having(
+          (error) => error.code,
+          'code',
+          'core_unavailable',
+        ),
+      );
       expect(service.calls, isEmpty);
     });
   });

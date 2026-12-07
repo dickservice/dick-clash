@@ -1,8 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/features/form/form_row.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
+
 import '_common.dart';
 import 'mine.dart';
 import 'orders.dart';
@@ -57,48 +62,44 @@ class _DickServiceShopPageState extends State<DickServiceShopPage> {
   Widget build(BuildContext context) => DickServiceScaffold(
     title: '商城',
     actions: [
-      IconButton(
+      IconButtonData(
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const DickServiceMinePage()),
+          CardPageRoute<void>(builder: (_) => const DickServiceMinePage()),
         ),
         tooltip: '我的',
-        icon: const Icon(Icons.person),
+        glyph: AppGlyphs.account,
       ),
-      IconButton(
+      IconButtonData(
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const DickServiceOrdersPage(),
-          ),
+          CardPageRoute<void>(builder: (_) => const DickServiceOrdersPage()),
         ),
         tooltip: '我的订单',
-        icon: const Icon(Icons.receipt_long),
+        glyph: AppGlyphs.logs,
       ),
-      IconButton(
+      IconButtonData(
         onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => const DickServiceTicketsPage(),
-          ),
+          CardPageRoute<void>(builder: (_) => const DickServiceTicketsPage()),
         ),
         tooltip: '工单',
-        icon: const Icon(Icons.support_agent),
+        glyph: AppGlyphs.compose,
       ),
-      IconButton(
+      IconButtonData(
         onPressed: _refresh,
         tooltip: '刷新套餐',
-        icon: const Icon(Icons.refresh),
+        glyph: AppGlyphs.refresh,
       ),
     ],
-    body: RefreshIndicator(
+    body: DickServiceRefresh(
       onRefresh: _refresh,
       child: FutureBuilder<List<DickServicePlan>>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: ActivityIndicator());
           }
           if (snapshot.hasError) {
             return DickServiceStateView(
-              icon: Icons.storefront_outlined,
+              icon: AppGlyphs.resources,
               title: '套餐加载失败',
               iconSize: 56,
               useLargeTitle: true,
@@ -110,17 +111,17 @@ class _DickServiceShopPageState extends State<DickServiceShopPage> {
           final plans = snapshot.data!;
           if (plans.isEmpty) {
             return DickServiceEmptyView(
-              icon: Icons.inventory_2_outlined,
+              icon: AppGlyphs.resources,
               title: '暂无可购买套餐',
               onAction: _refresh,
               actionLabel: '刷新',
             );
           }
-          return ListView.separated(
+          return PrismListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             itemCount: plans.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            gap: 12,
             itemBuilder: (_, i) =>
                 _PlanCard(plan: plans[i], onBuy: () => _openPurchase(plans[i])),
           );
@@ -130,9 +131,8 @@ class _DickServiceShopPageState extends State<DickServiceShopPage> {
   );
 
   Future<void> _openPurchase(DickServicePlan plan) async {
-    await showModalBottomSheet<void>(
+    await showFormSheet<void>(
       context: context,
-      isScrollControlled: true,
       builder: (_) => _PurchaseSheet(api: _api, plan: plan),
     );
   }
@@ -156,12 +156,12 @@ class _PlanCard extends StatelessWidget {
             Container(
               width: 44,
               height: 44,
-              decoration: BoxDecoration(
+              decoration: ShapeDecoration(
                 color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
+                shape: AppShape.md,
               ),
-              child: Icon(
-                Icons.local_mall_outlined,
+              child: GlyphIcon(
+                AppGlyphs.resources,
                 color: Theme.of(context).colorScheme.onPrimaryContainer,
               ),
             ),
@@ -172,16 +172,16 @@ class _PlanCard extends StatelessWidget {
                 children: [
                   Text(
                     plan.name,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: AppTextStyle.headline.of(context, emphasized: true),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     '${plan.transferEnable} GB / 月',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                    style: AppTextStyle.body
+                        .of(context)
+                        .copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                   ),
                 ],
               ),
@@ -209,17 +209,19 @@ class _PlanCard extends StatelessWidget {
           plan.contentPreview,
           maxLines: 12,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-            height: 1.35,
-          ),
+          style: AppTextStyle.footnote
+              .of(context)
+              .copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                height: 1.35,
+              ),
         ),
         const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
             onPressed: onBuy,
-            icon: const Icon(Icons.shopping_cart_checkout),
+            icon: const GlyphIcon(AppGlyphs.exchanges, fill: 1),
             label: const Text('创建订单并打开支付'),
           ),
         ),
@@ -233,11 +235,7 @@ class _PlanTag extends StatelessWidget {
   final String tag;
 
   @override
-  Widget build(BuildContext context) => Chip(
-    label: Text(tag),
-    clipBehavior: Clip.none,
-    visualDensity: VisualDensity.compact,
-  );
+  Widget build(BuildContext context) => Chip(label: tag);
 }
 
 class _PriceChip extends StatelessWidget {
@@ -248,18 +246,19 @@ class _PriceChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.secondaryContainer;
     return DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: ShapeDecoration(
         color: color.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(999),
+        shape: AppShape.full,
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Text(
           '${price.id} ${price.formattedPrice}',
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSecondaryContainer,
-            fontWeight: FontWeight.bold,
-          ),
+          style: AppTextStyle.caption1
+              .of(context)
+              .copyWith(
+                color: Theme.of(context).colorScheme.onSecondaryContainer,
+              ),
         ),
       ),
     );
@@ -412,25 +411,22 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
           children: [
             Text(
               widget.plan.name,
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              style: AppTextStyle.title2.of(context, emphasized: true),
             ),
             const SizedBox(height: 8),
             Text(
               '当前选择：${_price.id} · ${_price.formattedPrice}',
-              style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-                fontWeight: FontWeight.w800,
-              ),
+              style: AppTextStyle.subheadline
+                  .of(context, emphasized: true)
+                  .copyWith(color: Theme.of(context).colorScheme.primary),
             ),
             const SizedBox(height: 16),
-            DropdownButtonFormField<DickServicePriceOption>(
+            DickServicePicker<DickServicePriceOption>(
               initialValue: _price,
-              decoration: const InputDecoration(labelText: '购买周期'),
+              decoration: const InputDecoration(hintText: '购买周期'),
               items: [
                 for (final price in _prices)
-                  DropdownMenuItem(
+                  DickServicePickerItem(
                     value: price,
                     child: Text('${price.id} ${price.formattedPrice}'),
                   ),
@@ -440,13 +436,13 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
                   : (value) => setState(() => _price = value!),
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
+            DickServicePicker<int>(
               initialValue: _method,
-              decoration: const InputDecoration(labelText: '支付方式'),
+              decoration: const InputDecoration(hintText: '支付方式'),
               items: const [
-                DropdownMenuItem(value: 1, child: Text('支付宝')),
-                DropdownMenuItem(value: 2, child: Text('微信')),
-                DropdownMenuItem(value: 3, child: Text('USDT')),
+                DickServicePickerItem(value: 1, child: Text('支付宝')),
+                DickServicePickerItem(value: 2, child: Text('微信')),
+                DickServicePickerItem(value: 3, child: Text('USDT')),
               ],
               onChanged: _busy
                   ? null
@@ -456,43 +452,55 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
             if (!_hasAuth) ...[
               Text(
                 '首次购买需要登录官网账号；登录成功后会保存授权，后续购买不再弹账号密码。',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+              const SizedBox(height: 12),
+              FormRow(
+                title: '官网账号邮箱',
+                trailing: TextField(
+                  controller: _email,
+                  enabled: !_busy,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.username,
+                    AutofillHints.email,
+                  ],
+                  decoration: const InputDecoration(
+                    hintText: '',
+                    prefixIcon: GlyphIcon(AppGlyphs.account),
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: _email,
-                enabled: !_busy,
-                keyboardType: TextInputType.emailAddress,
-                autofillHints: const [
-                  AutofillHints.username,
-                  AutofillHints.email,
-                ],
-                decoration: const InputDecoration(
-                  labelText: '官网账号邮箱',
-                  prefixIcon: Icon(Icons.alternate_email),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _password,
-                enabled: !_busy,
-                obscureText: true,
-                autofillHints: const [AutofillHints.password],
-                decoration: const InputDecoration(
-                  labelText: '官网密码',
-                  prefixIcon: Icon(Icons.lock_outline),
+              FormRow(
+                title: '官网密码',
+                trailing: TextField(
+                  controller: _password,
+                  enabled: !_busy,
+                  obscureText: true,
+                  keyboardType: TextInputType.text,
+                  autofillHints: const [AutofillHints.password],
+                  decoration: const InputDecoration(
+                    hintText: '',
+                    prefixIcon: GlyphIcon(AppGlyphs.lock),
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
             ],
-            TextField(
-              controller: _coupon,
-              enabled: !_busy,
-              decoration: const InputDecoration(
-                labelText: '优惠码（可选）',
-                prefixIcon: Icon(Icons.confirmation_number_outlined),
+            FormRow(
+              title: '优惠码（可选）',
+              trailing: TextField(
+                controller: _coupon,
+                enabled: !_busy,
+                decoration: const InputDecoration(
+                  hintText: '',
+                  prefixIcon: GlyphIcon(AppGlyphs.key),
+                ),
               ),
             ),
             if (_error != null) ...[
@@ -509,9 +517,9 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: ActivityIndicator(size: 18),
                     )
-                  : const Icon(Icons.shopping_cart_checkout),
+                  : const GlyphIcon(AppGlyphs.exchanges, fill: 1),
               label: Text(_busy ? '正在创建订单...' : '创建订单并打开支付'),
             ),
           ],

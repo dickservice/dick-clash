@@ -1,137 +1,81 @@
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/widgets/widgets.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:super_sliver_list/super_sliver_list.dart';
+import 'package:flutter/widgets.dart';
 
+import 'connection_rows.dart';
 import 'tracker_info_item.dart';
 
-class TrackerInfoListController extends ValueNotifier<TrackerInfosState> {
-  TrackerInfoListController() : super(const TrackerInfosState());
-
-  void search(String query) {
-    value = value.copyWith(query: query);
-  }
-
-  void updateKeywords(List<String> keywords) {
-    value = value.copyWith(keywords: keywords);
-  }
-
-  void setTrackerInfos(List<TrackerInfo> trackerInfos) {
-    if (identical(trackerInfos, value.trackerInfos)) {
-      return;
-    }
-    value = value.copyWith(
-      trackerInfos: value.autoScrollToEnd
-          ? trackerInfos
-          : retainTrimmedHead(
-              value.trackerInfos,
-              trackerInfos,
-              pausedMaxRequestsLength,
-            ),
-    );
-  }
-
-  void setAutoScrollToEnd(bool autoScrollToEnd) {
-    value = value.copyWith(autoScrollToEnd: autoScrollToEnd);
-  }
-
-  void resumeAutoScrollToEnd(List<TrackerInfo> trackerInfos) {
-    value = value.copyWith(autoScrollToEnd: true, trackerInfos: trackerInfos);
-  }
-}
-
-class TrackerInfoList extends StatelessWidget {
-  final List<TrackerInfo> trackerInfos;
-  final String detailTitle;
-  final ScrollController? controller;
-  final bool reverse;
-  final bool shrinkWrap;
-  final ScrollPhysics? physics;
-  final EdgeInsetsGeometry? padding;
-  final Widget? Function(TrackerInfo trackerInfo)? trailingBuilder;
-
-  const TrackerInfoList({
-    super.key,
-    required this.trackerInfos,
-    required this.detailTitle,
-    this.controller,
-    this.reverse = false,
-    this.shrinkWrap = false,
-    this.physics,
-    this.padding,
-    this.trailingBuilder,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SuperListView.separated(
-      reverse: reverse,
-      shrinkWrap: shrinkWrap,
-      physics: physics,
-      controller: controller,
-      padding: padding,
-      itemCount: trackerInfos.length,
-      separatorBuilder: (_, _) => const Divider(height: 0),
-      itemBuilder: (_, index) => _buildTrackerInfoItem(
-        context,
-        trackerInfos[index],
-        detailTitle: detailTitle,
-        trailingBuilder: trailingBuilder,
-      ),
-    );
-  }
-}
-
-/// Same rows as [TrackerInfoList], but diffed by connection id so closed
-/// connections collapse out and surviving rows slide to their new slot.
-class TrackerInfoAnimatedList extends StatelessWidget {
-  final List<TrackerInfo> trackerInfos;
-  final String detailTitle;
-  final ScrollController? controller;
-  final EdgeInsetsGeometry? padding;
-  final Widget? Function(TrackerInfo trackerInfo)? trailingBuilder;
-
-  const TrackerInfoAnimatedList({
-    super.key,
-    required this.trackerInfos,
-    required this.detailTitle,
-    this.controller,
-    this.padding,
-    this.trailingBuilder,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return KeyedAnimatedList<TrackerInfo>(
-      controller: controller,
-      padding: padding,
-      items: trackerInfos,
-      keyOf: (trackerInfo) => trackerInfo.id,
-      separator: const Divider(height: 0),
-      itemBuilder: (context, trackerInfo) => _buildTrackerInfoItem(
-        context,
-        trackerInfo,
-        detailTitle: detailTitle,
-        trailingBuilder: trailingBuilder,
-      ),
-    );
-  }
-}
-
-Widget _buildTrackerInfoItem(
-  BuildContext context,
-  TrackerInfo trackerInfo, {
+/// A connection's row in [rows], built again only when its details change.
+Widget Function(String id) trackerInfoRows(
+  ConnectionRows rows, {
   required String detailTitle,
-  required Widget? Function(TrackerInfo trackerInfo)? trailingBuilder,
-}) {
-  return TrackerInfoItem(
-    key: Key(trackerInfo.id),
-    trackerInfo: trackerInfo,
-    onClickKeyword: (value) {
-      context.commonScaffoldState?.addKeyword(value);
-    },
-    trailing: trailingBuilder?.call(trackerInfo),
-    detailTitle: detailTitle,
+  ValueChanged<TrackerInfo>? onClose,
+}) =>
+    (id) => _TrackerInfoRow(
+      rows: rows,
+      id: id,
+      details: rows.detailsOf(id),
+      detailTitle: detailTitle,
+      onClose: onClose,
+    );
+
+class _TrackerInfoRow extends StatefulWidget {
+  final ConnectionRows rows;
+  final String id;
+  final TrackerInfo details;
+  final String detailTitle;
+  final ValueChanged<TrackerInfo>? onClose;
+
+  const _TrackerInfoRow({
+    required this.rows,
+    required this.id,
+    required this.details,
+    required this.detailTitle,
+    required this.onClose,
+  });
+
+  @override
+  State<_TrackerInfoRow> createState() => _TrackerInfoRowState();
+}
+
+class _TrackerInfoRowState extends State<_TrackerInfoRow> {
+  late var _details = widget.details;
+  var _due = false;
+  Widget? _built;
+
+  @override
+  void didUpdateWidget(_TrackerInfoRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.detailTitle != oldWidget.detailTitle) {
+      _take();
+    } else if (identical(widget.details, _details)) {
+      return;
+    } else if (!widget.rows.staggersDetails) {
+      _take();
+    } else if (!_due) {
+      _due = true;
+      widget.rows.later(_takeLater);
+    }
+  }
+
+  void _take() {
+    _details = widget.details;
+    _built = null;
+  }
+
+  void _takeLater() {
+    _due = false;
+    if (mounted && !identical(widget.details, _details)) {
+      setState(_take);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _built ??= TrackerInfoItem(
+    key: ValueKey(widget.id),
+    trackerInfo: _details,
+    onClose: widget.onClose,
+    detailTitle: widget.detailTitle,
+    latest: () => widget.rows.heldInfoOf(widget.id) ?? _details,
+    traffic: widget.rows.traffic,
   );
 }

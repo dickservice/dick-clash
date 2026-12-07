@@ -194,10 +194,10 @@ fn root_promise_controls_keep_a_synchronous_main_throw_on_the_error_path() {
 fn root_promise_projection_is_anchored_to_the_current_caller_and_decoder_source() {
     let caller = include_str!("../../../../../lib/common/javascript.dart");
     let awaited_evaluator = caller.find("result = await evaluator(").unwrap();
-    let decode = caller
-        .find("final decoded = identical(evaluator, _nativeScriptEvaluator)")
+    let decode = caller.find("final decoded = input.native").unwrap();
+    let native_decode = caller
+        .find("? decodeJavaScriptTransport(input.result)")
         .unwrap();
-    let native_decode = caller.find("? decodeJavaScriptTransport(result)").unwrap();
     let map_guard = caller.find("if (decoded is! Map) {").unwrap();
     let rejection = caller
         .find("'script did not return a configuration object'")
@@ -210,9 +210,9 @@ fn root_promise_projection_is_anchored_to_the_current_caller_and_decoder_source(
     assert!(!caller[decode..].contains("await"));
     assert_eq!(
         caller[decode..].split_whitespace().collect::<Vec<_>>(),
-        r#"final decoded = identical(evaluator, _nativeScriptEvaluator)
-            ? decodeJavaScriptTransport(result)
-            : json.decode(result);
+        r#"final decoded = input.native
+            ? decodeJavaScriptTransport(input.result)
+            : json.decode(input.result);
           if (decoded is! Map) {
             throw const MessageException(
               'script did not return a configuration object',
@@ -223,6 +223,9 @@ fn root_promise_projection_is_anchored_to_the_current_caller_and_decoder_source(
         .split_whitespace()
         .collect::<Vec<_>>(),
     );
+
+    assert!(caller.contains("native: identical(evaluator, _nativeScriptEvaluator)"));
+    assert!(caller.contains("return compute(_outboundsOf, ("));
 
     let decoder = include_str!("../../../../../lib/common/javascript_transport.dart");
     let null_branch = decoder.split("if (tag == 'null') {").nth(1).unwrap();

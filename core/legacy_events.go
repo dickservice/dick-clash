@@ -1,4 +1,4 @@
-package main
+package core
 
 // This is a transport-independent listener seam, not a production listener.
 // Bind one slot to one authorized endpoint. Route producer events through Publish

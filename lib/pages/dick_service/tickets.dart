@@ -1,7 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/features/form/form_row.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
+
 import '_common.dart';
+
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
 
@@ -66,28 +72,28 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
   Widget build(BuildContext context) => DickServiceScaffold(
     title: '工单',
     actions: [
-      IconButton(
+      IconButtonData(
         onPressed: _openCreate,
         tooltip: '创建工单',
-        icon: const Icon(Icons.add),
+        glyph: AppGlyphs.add,
       ),
-      IconButton(
+      IconButtonData(
         onPressed: _refresh,
         tooltip: '刷新',
-        icon: const Icon(Icons.refresh),
+        glyph: AppGlyphs.refresh,
       ),
     ],
-    body: RefreshIndicator(
+    body: DickServiceRefresh(
       onRefresh: _refresh,
       child: FutureBuilder<List<DickServiceTicket>>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: ActivityIndicator());
           }
           if (snapshot.hasError) {
             return DickServiceStateView(
-              icon: Icons.support_agent,
+              icon: AppGlyphs.compose,
               title: '工单加载失败',
               iconSize: 56,
               useLargeTitle: true,
@@ -98,18 +104,18 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
           }
           if (snapshot.data!.isEmpty) {
             return DickServiceEmptyView(
-              icon: Icons.support_agent,
+              icon: AppGlyphs.compose,
               title: '暂无工单',
               onAction: _openCreate,
               actionLabel: '新建工单',
             );
           }
           final tickets = snapshot.data!;
-          return ListView.separated(
+          return PrismListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             itemCount: tickets.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            gap: 12,
             itemBuilder: (_, index) {
               final ticket = tickets[index];
               return _TicketCard(ticket: ticket);
@@ -121,9 +127,8 @@ class _DickServiceTicketsPageState extends State<DickServiceTicketsPage> {
   );
 
   Future<void> _openCreate() async {
-    final created = await showModalBottomSheet<bool>(
+    final created = await showFormSheet<bool>(
       context: context,
-      isScrollControlled: true,
       builder: (_) => _CreateTicketSheet(api: _api, authData: _authData),
     );
     if (created == true && mounted) await _refresh();
@@ -137,17 +142,12 @@ class _TicketCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final titleStyle = Theme.of(
-      context,
-    ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold);
+    final titleStyle = AppTextStyle.headline.of(context, emphasized: true);
     final metadata = <Widget>[
-      _TicketMeta(icon: Icons.reply_outlined, text: ticket.replyStatusText),
-      _TicketMeta(
-        icon: Icons.low_priority_outlined,
-        text: '等级 ${ticket.level}',
-      ),
+      _TicketMeta(icon: AppGlyphs.undo, text: ticket.replyStatusText),
+      _TicketMeta(icon: AppGlyphs.sort, text: '等级 ${ticket.level}'),
       if (ticket.updatedAt.isNotEmpty)
-        _TicketMeta(icon: Icons.schedule_outlined, text: ticket.updatedAt),
+        _TicketMeta(icon: AppGlyphs.clock, text: ticket.updatedAt),
     ];
     return DickServicePanel(
       margin: null,
@@ -156,17 +156,13 @@ class _TicketCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                Icons.support_agent_outlined,
+              GlyphIcon(
+                AppGlyphs.compose,
                 color: Theme.of(context).colorScheme.primary,
               ),
               const SizedBox(width: 12),
               Expanded(child: Text(ticket.subject, style: titleStyle)),
-              Chip(
-                label: Text(ticket.status == 0 ? '处理中' : '已关闭'),
-                clipBehavior: Clip.none,
-                visualDensity: VisualDensity.compact,
-              ),
+              Chip(label: ticket.status == 0 ? '处理中' : '已关闭'),
             ],
           ),
           const SizedBox(height: 8),
@@ -180,19 +176,17 @@ class _TicketCard extends StatelessWidget {
 class _TicketMeta extends StatelessWidget {
   const _TicketMeta({required this.icon, required this.text});
 
-  final IconData icon;
+  final Glyph icon;
   final String text;
 
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    final style = Theme.of(
-      context,
-    ).textTheme.bodyMedium?.copyWith(color: color);
+    final style = AppTextStyle.body.of(context).copyWith(color: color);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 16, color: color),
+        GlyphIcon(icon, size: 16, color: color),
         const SizedBox(width: 6),
         Text(text, style: style),
       ],
@@ -269,36 +263,38 @@ class _CreateTicketSheetState extends State<_CreateTicketSheet> {
           children: [
             Text(
               '新建工单',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              style: AppTextStyle.title2.of(context, emphasized: true),
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: _subject,
-              enabled: !_busy,
-              decoration: const InputDecoration(labelText: '工单标题'),
+            FormRow(
+              title: '工单标题',
+              trailing: TextField(
+                controller: _subject,
+                enabled: !_busy,
+                decoration: const InputDecoration(hintText: ''),
+              ),
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
+            DickServicePicker<int>(
               initialValue: _level,
-              decoration: const InputDecoration(labelText: '优先级'),
+              decoration: const InputDecoration(hintText: '优先级'),
               items: const [
-                DropdownMenuItem(value: 0, child: Text('低')),
-                DropdownMenuItem(value: 1, child: Text('中')),
-                DropdownMenuItem(value: 2, child: Text('高')),
+                DickServicePickerItem(value: 0, child: Text('低')),
+                DickServicePickerItem(value: 1, child: Text('中')),
+                DickServicePickerItem(value: 2, child: Text('高')),
               ],
               onChanged: _busy
                   ? null
                   : (value) => setState(() => _level = value ?? 0),
             ),
             const SizedBox(height: 12),
+            const FormRow(title: '工单内容'),
             TextField(
               controller: _message,
               enabled: !_busy,
               minLines: 8,
               maxLines: 8,
-              decoration: const InputDecoration(labelText: '工单内容'),
+              decoration: const InputDecoration(hintText: ''),
             ),
             if (_error != null) ...[const SizedBox(height: 12), Text(_error!)],
             const SizedBox(height: 16),
@@ -308,9 +304,9 @@ class _CreateTicketSheetState extends State<_CreateTicketSheet> {
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: ActivityIndicator(size: 18),
                     )
-                  : const Icon(Icons.send_outlined),
+                  : const GlyphIcon(AppGlyphs.send, fill: 1),
               label: Text(_busy ? '提交中...' : '提交工单'),
             ),
           ],

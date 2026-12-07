@@ -1,9 +1,15 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
+
+import '_common.dart';
+
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'login.dart';
@@ -84,17 +90,18 @@ class _BootstrapGateState extends ConsumerState<DickServiceBootstrapGate> {
       if (prefs.getString(_lastAccountAlertKey) == message) return;
       await prefs.setString(_lastAccountAlertKey, message);
       if (!mounted) return;
-      await showDialog<void>(
+      await showFloatingDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('账号状态提醒'),
-          content: Text(message),
+        child: AlertDialog(
+          title: '账号状态提醒',
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('知道了'),
             ),
           ],
+
+          child: Text(message),
         ),
       );
     } catch (_) {}
@@ -103,7 +110,10 @@ class _BootstrapGateState extends ConsumerState<DickServiceBootstrapGate> {
   @override
   Widget build(BuildContext context) {
     if (_complete == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const DickServiceScaffold(
+        title: 'Dick Service',
+        body: Center(child: ActivityIndicator()),
+      );
     }
     if (_complete == false) {
       return DickServiceLoginPage(
@@ -244,9 +254,9 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
 
   Future<void> _openRenewPage() async {
     setState(() => _message = null);
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const DickServiceShopPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push(CardPageRoute<void>(builder: (_) => const DickServiceShopPage()));
   }
 
   @override
@@ -264,15 +274,15 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 420),
-                    child: Card(
+                    child: DickServicePanel(
                       margin: const EdgeInsets.all(24),
                       child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
-                              Icons.lock_clock,
+                            GlyphIcon(
+                              AppGlyphs.lock,
                               size: 52,
                               color: Theme.of(
                                 context,
@@ -282,15 +292,18 @@ class _ExpiryGateState extends ConsumerState<DickServiceExpiryGate>
                             Text(
                               '套餐已到期',
                               textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.titleLarge
-                                  ?.copyWith(fontWeight: FontWeight.bold),
+                              style: AppTextStyle.title2.of(
+                                context,
+                                emphasized: true,
+                              ),
                             ),
                             const SizedBox(height: 12),
                             Text(
                               _message!,
                               textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(
+                              style: AppTextStyle.body
+                                  .of(context)
+                                  .copyWith(
                                     color: Theme.of(
                                       context,
                                     ).colorScheme.outline,

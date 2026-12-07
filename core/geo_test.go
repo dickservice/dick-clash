@@ -1,6 +1,6 @@
 //go:build !cgo
 
-package main
+package core
 
 import (
 	"encoding/json"
@@ -76,13 +76,13 @@ func TestGeoTargetValidation(t *testing.T) {
 
 func TestGeoCompletionAndConcurrency(t *testing.T) {
 	home := geoTestHome(t)
-	oldNamed, oldUpdates := namedGeoUpdater, geoResourceUpdaters
-	defer func() { namedGeoUpdater, geoResourceUpdaters = oldNamed, oldUpdates }()
+	oldNamed, oldUpdates := namedGeoUpdater, geoResources
+	defer func() { namedGeoUpdater, geoResources = oldNamed, oldUpdates }()
 	for _, named := range []bool{false, true} {
 		for _, updateErr := range []error{nil, errors.New("fake update failed")} {
 			entered, finish, done := make(chan struct{}), make(chan struct{}), make(chan string, 1)
 			fake := func() error { close(entered); <-finish; return updateErr }
-			geoResourceUpdaters = map[string]func() error{"MMDB": fake}
+			geoResources = map[string]geoResource{"MMDB": {update: fake}}
 			namedGeoUpdater = func(typ, path string) error {
 				if typ != "MMDB" || path != filepath.Join(home, "custom.mmdb") {
 					t.Errorf("unexpected named target %s %s", typ, path)
@@ -104,12 +104,12 @@ func TestGeoCompletionAndConcurrency(t *testing.T) {
 				t.Fatalf("completed early: %q", result)
 			default:
 			}
-			if result := handleUpdateGeoData("MMDB"); !strings.Contains(result, "already in progress") {
+			if result := handleLegacyUpdateGeoData("MMDB"); !strings.Contains(result, "already in progress") {
 				t.Errorf("duplicate: %q", result)
 			}
 			// The hook must not release a claim owned by this manual request.
-			claimGeoUpdateFromHook("MMDB")
-			releaseGeoUpdateFromHook("MMDB")
+			claimUpdateAs(geoUpdateScope+"MMDB", true)
+			releaseHookUpdate(geoUpdateScope + "MMDB")
 			if claimGeoUpdate("MMDB") {
 				releaseGeoUpdate("MMDB")
 				t.Error("hook released manual claim")
@@ -134,7 +134,7 @@ func TestGeoCompletionAndConcurrency(t *testing.T) {
 			}
 		}
 	}
-	if result := handleUpdateGeoData("unknown"); !strings.Contains(result, "unknown geo resource") {
+	if result := handleLegacyUpdateGeoData("unknown"); !strings.Contains(result, "unknown geo resource") {
 		t.Errorf("unknown: %q", result)
 	}
 	if result := handleGeoUpdate(GeoUpdateRequest{"MMDB", "../x.mmdb"}); !strings.Contains(result, "invalid geo filename") {
@@ -148,14 +148,14 @@ func TestGeoMethodWaitsForCompletion(t *testing.T) {
 			geoTestHome(t)
 			oldNamed := namedGeoUpdater
 			defer func() { namedGeoUpdater = oldNamed }()
-			old := geoResourceUpdaters
-			defer func() { geoResourceUpdaters = old }()
+			old := geoResources
+			defer func() { geoResources = old }()
 			entered, finish := make(chan struct{}), make(chan struct{})
-			geoResourceUpdaters = map[string]func() error{"MMDB": func() error { close(entered); <-finish; return errors.New("download failed") }}
-			namedGeoUpdater = func(string, string) error { return geoResourceUpdaters["MMDB"]() }
+			geoResources = map[string]geoResource{"MMDB": {update: func() error { close(entered); <-finish; return errors.New("download failed") }}}
+			namedGeoUpdater = func(string, string) error { return geoResources["MMDB"].update() }
 			frames := captureFrames(t, func() {
 				response := newMethodResponse("geo-request", nil)
-				methodHandlers[updateGeoDataMethod](&MethodCall{Method: updateGeoDataMethod, Arguments: json.RawMessage(arguments)}, response)
+				handleGeoMethod(&MethodCall{Arguments: json.RawMessage(arguments)}, response)
 				select {
 				case <-entered:
 				case <-time.After(time.Second):
@@ -168,9 +168,9 @@ func TestGeoMethodWaitsForCompletion(t *testing.T) {
 				// Taking the same guard after completion also synchronizes fake updater cleanup.
 				deadline := time.Now().Add(time.Second)
 				for time.Now().Before(deadline) {
-					updateMu.Lock()
-					active := updateInFlight[geoUpdateScope+"MMDB"]
-					updateMu.Unlock()
+					updateClaims.Lock()
+					_, active := updateClaims.fromHook[geoUpdateScope+"MMDB"]
+					updateClaims.Unlock()
 					if !active && response.sent.Load() {
 						time.Sleep(10 * time.Millisecond)
 						return
@@ -338,12 +338,12 @@ func TestGeoMethodRejectsMalformedArguments(t *testing.T) {
 }
 
 func TestGeoHookOwnedClaimBlocksManualUpdate(t *testing.T) {
-	claimGeoUpdateFromHook("MMDB")
-	defer releaseGeoUpdateFromHook("MMDB")
-	if result := handleUpdateGeoData("MMDB"); !strings.Contains(result, "already in progress") {
+	claimUpdateAs(geoUpdateScope+"MMDB", true)
+	defer releaseHookUpdate(geoUpdateScope + "MMDB")
+	if result := handleLegacyUpdateGeoData("MMDB"); !strings.Contains(result, "already in progress") {
 		t.Fatalf("hook claim did not block manual update: %q", result)
 	}
-	releaseGeoUpdateFromHook("MMDB")
+	releaseHookUpdate(geoUpdateScope + "MMDB")
 	if !claimGeoUpdate("MMDB") {
 		t.Fatal("hook-owned claim leaked")
 	}

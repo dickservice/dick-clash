@@ -1,3 +1,5 @@
+import 'package:fl_clash/ui/ui.dart' show BannerLevel;
+
 import 'dart:math';
 
 import 'package:fl_clash/common/common.dart';
@@ -60,7 +62,7 @@ class ProxySpeedStore extends ChangeNotifier with CoreEventListener {
   int? speedOf(String name) => _results[name];
 
   Future<void> test(String name) async {
-    if (name.isEmpty || !_pending.add(name)) return;
+    if (_disposed || name.isEmpty || !_pending.add(name)) return;
     notifyListeners();
     var speed = -1;
     try {
@@ -73,7 +75,7 @@ class ProxySpeedStore extends ChangeNotifier with CoreEventListener {
   }
 
   Future<void> testBatch(Iterable<String> names) async {
-    if (batchTesting) return;
+    if (_disposed || batchTesting) return;
     final targets = names
         .where((name) => name.isNotEmpty && !isTesting(name))
         .toSet();
@@ -183,9 +185,9 @@ Future<void> autoSelectProxy(WidgetRef ref, Group group) async {
   if (best != null) {
     actions.changeProxyDebounce(group.name, best.name);
   } else {
-    dialogs.showNotifier(
+    dialogs.showBanner(
       currentAppLocalizations.noData,
-      level: MessageLevel.warning,
+      level: BannerLevel.warning,
     );
   }
 }

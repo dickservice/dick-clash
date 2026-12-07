@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"encoding/json"
@@ -55,6 +55,7 @@ func configContractJSON(t *testing.T, v any) any {
 	if err := json.Unmarshal(b, &got); err != nil {
 		t.Fatal(err)
 	}
+
 	return got
 }
 func configContractEqual(t *testing.T, got, want any) {
@@ -102,7 +103,7 @@ func configContractHistoricalView(t *testing.T, got map[string]any, routes bool)
 		delete(parent, key)
 		parent[old] = v
 	}
-	additions := map[string]any{"/external-controller-routing-mark": float64(0), "/dns/fallback-lazy-query": false, "/dns/listen-routing-mark": float64(0)}
+	additions := map[string]any{"/external-controller-routing-mark": float64(0), "/dns/fallback-lazy-query": false, "/dns/listen-routing-mark": float64(0), "/tun/processors-per-channel": float64(1), "/tun/dns-mode": ""}
 	if routes {
 		additions["/tun/icmp-timeout"] = float64(17)
 	}
@@ -119,6 +120,17 @@ func configContractHistoricalView(t *testing.T, got map[string]any, routes bool)
 		}
 		configContractEqual(t, v, want)
 		delete(parent, key)
+	}
+	if tun := got["tun"].(map[string]any); tun["stack"] == "Mips" {
+		tun["stack"] = "gVisor"
+	}
+	dns := got["dns"].(map[string]any)
+	if filter, ok := dns["fake-ip-filter"].([]any); ok {
+		for i, v := range filter {
+			if name, ok := v.(string); ok {
+				filter[i] = strings.ReplaceAll(name, "msftncsi", "msftnsci")
+			}
+		}
 	}
 	return got
 }

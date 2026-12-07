@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"encoding/json"
@@ -57,7 +57,7 @@ func TestUpdateConfigSniffingAndInterfaceFields(t *testing.T) {
 			if err := json.Unmarshal([]byte(tc.payload), &params); err != nil {
 				t.Fatal(err)
 			}
-			if message := handleUpdateConfig(&params); message != "" {
+			if message := updateConfig(&params); message != nil {
 				t.Fatalf("handleUpdateConfig: %s", message)
 			}
 			if got := currentConfig.General.Sniffing; got != tc.wantSniffing {

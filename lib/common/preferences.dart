@@ -6,19 +6,45 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/system_dns.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class Preferences {
   static Preferences? _instance;
-  Completer<SharedPreferences?> sharedPreferencesCompleter = Completer();
+  var _store = ResolveOnce(_open);
 
-  Future<bool> get isInit async =>
-      await sharedPreferencesCompleter.future != null;
+  // Compatibility for custom service features and their injected test stores.
+  // Both access paths share the current ResolveOnce store, including rebinds.
+  Completer<SharedPreferences?>? _legacyStore;
 
-  Preferences._internal() {
-    SharedPreferences.getInstance()
-        .then((value) => sharedPreferencesCompleter.complete(value))
-        .onError((_, _) => sharedPreferencesCompleter.complete(null));
+  Completer<SharedPreferences?> get sharedPreferencesCompleter {
+    return _legacyStore ??= Completer<SharedPreferences?>()
+      ..complete(_store.value);
+  }
+
+  @visibleForTesting
+  set sharedPreferencesCompleter(Completer<SharedPreferences?> value) {
+    _legacyStore = value;
+    _store = ResolveOnce(() => value.future);
+  }
+
+  Future<bool> get isInit async => await _store.value != null;
+
+  Preferences._internal();
+
+  static Future<SharedPreferences?> _open() async {
+    try {
+      return await SharedPreferences.getInstance();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  Future<void> rebind() async {
+    _legacyStore = null;
+    _store = ResolveOnce(_open);
+    await _store.value;
   }
 
   factory Preferences() {
@@ -27,23 +53,49 @@ class Preferences {
   }
 
   Future<int> getVersion() async {
-    final preferences = await sharedPreferencesCompleter.future;
+    final preferences = await _store.value;
     return preferences?.getInt('version') ?? 0;
   }
 
   Future<void> setVersion(int version) async {
-    final preferences = await sharedPreferencesCompleter.future;
+    final preferences = await _store.value;
     await preferences?.setInt('version', version);
   }
 
+  Future<int> getUpgradeVersion() async {
+    final preferences = await _store.value;
+    return preferences?.getInt('upgradeVersion') ?? 0;
+  }
+
+  Future<void> setUpgradeVersion(int version) async {
+    final preferences = await _store.value;
+    await preferences?.setInt('upgradeVersion', version);
+  }
+
   Future<void> saveShareState(SharedState shareState) async {
-    final preferences = await sharedPreferencesCompleter.future;
+    final preferences = await _store.value;
     await preferences?.setString('sharedState', json.encode(shareState));
+  }
+
+  /// The md5 of the config.yaml the Core last accepted, which is also what
+  /// the Android service applies when it starts without Flutter.
+  Future<String?> getAppliedConfigMd5() async {
+    final preferences = await _store.value;
+    return preferences?.getString(appliedConfigMd5Key);
+  }
+
+  Future<void> saveAppliedConfigMd5(String? md5) async {
+    final preferences = await _store.value;
+    if (md5 == null) {
+      await preferences?.remove(appliedConfigMd5Key);
+    } else {
+      await preferences?.setString(appliedConfigMd5Key, md5);
+    }
   }
 
   Future<Map<String, Object?>?> getConfigMap() async {
     try {
-      final preferences = await sharedPreferencesCompleter.future;
+      final preferences = await _store.value;
       final configString = preferences?.getString(configKey);
       if (configString == null) return null;
       final Map<String, Object?>? configMap = json.decode(configString);
@@ -59,7 +111,7 @@ class Preferences {
 
   Future<Map<String, Object?>?> getClashConfigMap() async {
     try {
-      final preferences = await sharedPreferencesCompleter.future;
+      final preferences = await _store.value;
       final clashConfigString = preferences?.getString(clashConfigKey);
       if (clashConfigString == null) return null;
       return json.decode(clashConfigString);
@@ -74,7 +126,7 @@ class Preferences {
 
   Future<void> clearClashConfig() async {
     try {
-      final preferences = await sharedPreferencesCompleter.future;
+      final preferences = await _store.value;
       await preferences?.remove(clashConfigKey);
       return;
     } catch (e) {
@@ -95,13 +147,13 @@ class Preferences {
   }
 
   Future<bool> saveConfig(Config config) async {
-    final preferences = await sharedPreferencesCompleter.future;
+    final preferences = await _store.value;
     return preferences?.setString(configKey, json.encode(config)) ?? false;
   }
 
   Future<SystemDnsRecord?> getSystemDnsRecord() async {
     try {
-      final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+      final sharedPreferencesIns = await _store.value;
       final raw = sharedPreferencesIns?.getString(systemDnsRecordKey);
       if (raw == null) {
         return null;
@@ -116,22 +168,14 @@ class Preferences {
     }
   }
 
-  Future<void> saveSystemDnsRecord(SystemDnsRecord record) async {
-    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
-    await sharedPreferencesIns?.setString(
-      systemDnsRecordKey,
-      json.encode(record),
-    );
-  }
-
   Future<void> clearSystemDnsRecord() async {
-    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.remove(systemDnsRecordKey);
   }
 
   Future<BootRecord?> getBootRecord() async {
     try {
-      final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+      final sharedPreferencesIns = await _store.value;
       final raw = sharedPreferencesIns?.getString(bootRecordKey);
       if (raw == null) {
         return null;
@@ -147,12 +191,12 @@ class Preferences {
   }
 
   Future<void> saveBootRecord(BootRecord record) async {
-    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.setString(bootRecordKey, json.encode(record));
   }
 
   Future<void> clearPreferences() async {
-    final sharedPreferencesIns = await sharedPreferencesCompleter.future;
+    final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.clear();
   }
 }

@@ -1,7 +1,11 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+
 import '_common.dart';
 
 class DickServiceLoginPage extends ConsumerStatefulWidget {
@@ -88,11 +92,11 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
           const SizedBox(height: 24),
           TextField(
             controller: _email,
+            keyboardType: TextInputType.text,
             autofillHints: const [AutofillHints.username, AutofillHints.email],
             decoration: const InputDecoration(
-              labelText: '邮箱',
-              prefixIcon: Icon(Icons.alternate_email),
-              border: OutlineInputBorder(),
+              hintText: '邮箱',
+              prefixIcon: GlyphIcon(AppGlyphs.account),
             ),
           ),
           const SizedBox(height: 12),
@@ -103,9 +107,8 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
             autofillHints: const [AutofillHints.password],
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(
-              labelText: '密码',
-              prefixIcon: Icon(Icons.lock_outline),
-              border: OutlineInputBorder(),
+              hintText: '密码',
+              prefixIcon: GlyphIcon(AppGlyphs.lock),
             ),
           ),
           const SizedBox(height: 20),
@@ -115,9 +118,9 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: ActivityIndicator(size: 18),
                   )
-                : const Icon(Icons.login),
+                : const GlyphIcon(AppGlyphs.arrowBack, fill: 1),
             label: Text(_busy ? '正在导入...' : '登录并导入订阅'),
           ),
           if (_error != null) ...[
@@ -147,18 +150,13 @@ class _LoginBrandHeader extends StatelessWidget {
         Container(
           width: 76,
           height: 76,
-          decoration: BoxDecoration(
-            color: primary,
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Icon(Icons.hub_outlined, size: 38, color: onPrimary),
+          decoration: ShapeDecoration(color: primary, shape: AppShape.xl),
+          child: GlyphIcon(AppGlyphs.nodeGroup, size: 38, color: onPrimary),
         ),
         const SizedBox(height: 18),
         Text(
           'Dick Service',
-          style: theme.textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          style: AppTextStyle.title1.of(context, emphasized: true),
         ),
         const SizedBox(height: 8),
         const Text('安全连接你的全球网络'),

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:fl_clash/common/javascript_runtime.dart';
 import 'package:fl_clash/common/javascript_transport.dart';
@@ -289,7 +288,7 @@ void main() {
           'setTimeout(() => config.count++, 0); return config; }';
       const config = '{"count": 0}';
       const wrapped = '      $body\n      main($config)\n    ';
-      final paddingLength = sourceLimit - wrapped.length - 4;
+      const paddingLength = sourceLimit - wrapped.length - 4;
       final boundaryScript = '$body/*${'x' * paddingLength}*/';
       final runtime = await createOwnedScriptRuntime(
         script: boundaryScript,

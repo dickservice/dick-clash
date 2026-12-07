@@ -1,9 +1,13 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
+
+import '_common.dart';
+
 import 'package:fl_clash/common/dialog.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:fl_clash/widgets/pop_scope.dart';
-import 'package:fl_clash/widgets/scaffold.dart';
 
 class DickServicePaymentWebViewPage extends StatefulWidget {
   const DickServicePaymentWebViewPage({
@@ -75,38 +79,32 @@ class _DickServicePaymentWebViewPageState
   }
 
   @override
-  Widget build(BuildContext context) => CommonPopScope(
-    // AOT build 0x90f1fc / _onPop 0x90f6e0 queries current history on
-    // every back request; the cached flag only controls the toolbar button.
+  Widget build(BuildContext context) => PopGuard(
     onPop: (_) => _onPop(),
-    child: CommonScaffold(
-      appBar: AppBar(
-        animateColor: true,
-        centerTitle: false,
-        title: const Text('订单支付'),
-        actions: genActions([
-          IconButton(
-            onPressed: _controller.reload,
-            tooltip: '刷新',
-            icon: const Icon(Icons.refresh),
-          ),
-          IconButton(
-            onPressed: () => Navigator.of(context).pop(),
-            tooltip: '关闭支付',
-            icon: const Icon(Icons.close),
-          ),
-        ]),
-      ),
+    child: DickServiceScaffold(
+      title: '订单支付',
+      actions: [
+        IconButtonData(
+          onPressed: _controller.reload,
+          tooltip: '刷新',
+          glyph: AppGlyphs.refresh,
+        ),
+        IconButtonData(
+          onPressed: () => Navigator.of(context).pop(),
+          tooltip: '关闭支付',
+          glyph: AppGlyphs.close,
+        ),
+      ],
       body: Column(
         children: [
-          Material(
+          ColoredBox(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.receipt_long_outlined,
+                  GlyphIcon(
+                    AppGlyphs.logs,
                     size: 18,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -114,9 +112,13 @@ class _DickServicePaymentWebViewPageState
                   Expanded(
                     child: Text(
                       '订单号：${widget.tradeNo}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,
                     ),
@@ -124,7 +126,7 @@ class _DickServicePaymentWebViewPageState
                   if (_canGoBack)
                     TextButton.icon(
                       onPressed: _goBack,
-                      icon: const Icon(Icons.arrow_back),
+                      icon: const GlyphIcon(AppGlyphs.arrowBack),
                       label: const Text('返回'),
                     ),
                 ],
@@ -148,7 +150,7 @@ Future<void> openDickServicePaymentPage(
     return;
   }
   await Navigator.of(context).push(
-    MaterialPageRoute<void>(
+    CardPageRoute<void>(
       builder: (_) =>
           DickServicePaymentWebViewPage(checkout: checkout, tradeNo: tradeNo),
     ),

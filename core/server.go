@@ -1,6 +1,6 @@
-//go:build !(android && cgo)
+//go:build !android
 
-package main
+package core
 
 import (
 	"encoding/binary"
@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unsafe"
 )
 
 type ipcConn interface {
@@ -43,20 +42,13 @@ func logDeliveryError(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "[ERROR] "+format+"\n", args...)
 }
 
-func newPlatformCompletion(_ unsafe.Pointer) *responseCompletion {
-	return &responseCompletion{sink: func(data []byte) error { send(data); return nil }}
-}
-
-func newIPCResponse(id string, captured ipcConn) MethodResponse {
-	completion := &responseCompletion{sink: func(data []byte) error {
-		sendCaptured(data, captured, true)
-		return nil
-	}}
-	return MethodResponse{ID: id, completion: completion, sent: &completion.done}
-}
-
 func deliverEvent(data []byte) {
 	send(data)
+}
+
+// The desktop core exits with its host connection, so it is always heard.
+func hasEventListener() bool {
+	return true
 }
 
 func writeFrame(w io.Writer, data []byte) (int, error) {
@@ -128,11 +120,11 @@ func writeAll(w io.Writer, data []byte) (int, error) {
 }
 
 func readFrame(r io.Reader) ([]byte, error) {
-	lenBuf := make([]byte, 4)
-	if _, err := io.ReadFull(r, lenBuf); err != nil {
+	lenBuf := [4]byte{}
+	if _, err := io.ReadFull(r, lenBuf[:]); err != nil {
 		return nil, err
 	}
-	length := binary.LittleEndian.Uint32(lenBuf)
+	length := binary.LittleEndian.Uint32(lenBuf[:])
 	if length > maxIPCFrameSize {
 		return nil, fmt.Errorf("IPC frame exceeds %d bytes", maxIPCFrameSize)
 	}
@@ -143,21 +135,19 @@ func readFrame(r io.Reader) ([]byte, error) {
 	return data, nil
 }
 
-func send(data []byte) {
-	sendCaptured(data, nil, false)
-}
+func send(data []byte) { sendCaptured(data, nil, false) }
 
-func sendCaptured(data []byte, captured ipcConn, generationBound bool) {
+func sendCaptured(data []byte, captured ipcConn, bound bool) {
 	writeMu.Lock()
 	defer writeMu.Unlock()
 
 	connMu.Lock()
 	c := conn
 	connMu.Unlock()
-	if generationBound && c != captured {
-		return // late result belongs to a retired connection, never its successor
-	}
 
+	if bound && c != captured {
+		return
+	}
 	if c == nil {
 		logDeliveryError("send conn nil")
 		return
@@ -183,7 +173,7 @@ func sendCaptured(data []byte, captured ipcConn, generationBound bool) {
 	_ = c.Close()
 }
 
-func startServer(arg string) {
+func StartServer(arg string) {
 	dialed, err := dial(arg)
 	if err != nil {
 		panic(err.Error())
@@ -223,6 +213,15 @@ func serve(dialed ipcConn) {
 			continue
 		}
 
-		go handleMethodCall(call, newIPCResponse(call.ID, dialed))
+		dispatchMethodCall(call, func(data []byte) { sendCaptured(data, dialed, true) })
 	}
+}
+
+func newPlatformResponse(id string) MethodResponse {
+	c := &responseCompletion{sink: func(data []byte) error { send(data); return nil }}
+	return MethodResponse{ID: id, completion: c, sent: &c.done}
+}
+func newIPCResponse(id string, captured ipcConn) MethodResponse {
+	c := &responseCompletion{sink: func(data []byte) error { sendCaptured(data, captured, true); return nil }}
+	return MethodResponse{ID: id, completion: c, sent: &c.done}
 }

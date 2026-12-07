@@ -10,10 +10,15 @@ import 'package:fl_clash/pages/dick_service/login.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_profiles.dart';
+
+import '../helpers/test_app.dart';
 
 class _Api extends DickServiceApi {
   final subscribe = Completer<DickServiceSubscribe>();
@@ -58,7 +63,7 @@ void main() {
   Future<void> mountLogin(WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp(home: DickServiceLoginPage(api: api)),
+        child: TestApp(child: DickServiceLoginPage(api: api)),
       ),
     );
     await tester.enterText(find.byType(TextField).at(0), 'test@example.com');
@@ -68,7 +73,7 @@ void main() {
   testWidgets('login fields expose the AOT autofill hints', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp(home: DickServiceLoginPage(api: api)),
+        child: TestApp(child: DickServiceLoginPage(api: api)),
       ),
     );
     final fields = tester
@@ -80,13 +85,13 @@ void main() {
     expect(fields[1].keyboardType, TextInputType.text);
     expect(fields[1].autofillHints, ['password']);
     final emailDecoration = fields[0].decoration!;
-    expect(emailDecoration.labelText, '邮箱');
-    expect(emailDecoration.prefixIcon, isA<Icon>());
-    expect((emailDecoration.prefixIcon! as Icon).icon, Icons.alternate_email);
+    expect(emailDecoration.hintText, '邮箱');
+    expect(emailDecoration.prefixIcon, isA<GlyphIcon>());
+    expect((emailDecoration.prefixIcon! as GlyphIcon).glyph, AppGlyphs.account);
     final passwordDecoration = fields[1].decoration!;
-    expect(passwordDecoration.labelText, '密码');
-    expect(passwordDecoration.prefixIcon, isA<Icon>());
-    expect((passwordDecoration.prefixIcon! as Icon).icon, Icons.lock_outline);
+    expect(passwordDecoration.hintText, '密码');
+    expect(passwordDecoration.prefixIcon, isA<GlyphIcon>());
+    expect((passwordDecoration.prefixIcon! as GlyphIcon).glyph, AppGlyphs.lock);
   });
 
   testWidgets('login page shows the AOT Dick Service brand header', (
@@ -94,13 +99,13 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
-        child: MaterialApp(home: DickServiceLoginPage(api: api)),
+        child: TestApp(child: DickServiceLoginPage(api: api)),
       ),
     );
     expect(find.text('安全连接你的全球网络'), findsOneWidget);
-    final brandIcon = find.byIcon(Icons.hub_outlined);
+    final brandIcon = findGlyph(AppGlyphs.nodeGroup);
     expect(brandIcon, findsOneWidget);
-    expect(tester.widget<Icon>(brandIcon).size, 38);
+    expect(tester.widget<GlyphIcon>(brandIcon).size, 38);
     expect(
       find.ancestor(of: brandIcon, matching: find.byType(Container)),
       findsWidgets,
@@ -156,7 +161,7 @@ void main() {
     final button = find.widgetWithText(FilledButton, '正在导入...');
     final progress = find.descendant(
       of: button,
-      matching: find.byType(CircularProgressIndicator),
+      matching: find.byType(ActivityIndicator),
     );
     expect(progress, findsOneWidget);
     final spinnerBox = find.ancestor(
@@ -182,7 +187,8 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [profilesProvider.overrideWith(() => TestProfiles([]))],
-        child: MaterialApp(
+        child: HostApp(
+          builder: (context, child) => wrapAppScopes(context, child!),
           home: DickServiceBootstrapGate(
             api: api,
             child: const SizedBox.shrink(),
@@ -222,7 +228,8 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [profilesProvider.overrideWith(() => TestProfiles([]))],
-            child: MaterialApp(
+            child: HostApp(
+              builder: (context, child) => wrapAppScopes(context, child!),
               home: DickServiceBootstrapGate(
                 api: api,
                 child: const SizedBox.shrink(),
@@ -269,3 +276,7 @@ void main() {
     },
   );
 }
+
+Finder findGlyph(Glyph glyph) => find.byWidgetPredicate(
+  (widget) => widget is GlyphIcon && widget.glyph == glyph,
+);

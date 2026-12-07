@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"encoding/json"
@@ -202,7 +202,7 @@ func TestLegacyDispatchAuthorizationCannotRewriteCall(t *testing.T) {
 		if string(c.Arguments) != `"original"` {
 			t.Error("authorization mutated dispatch arguments")
 		}
-		c.ID, c.Method = "mutated", getMemoryMethod
+		c.ID, c.Method = "mutated", CoreMethod("getMemory")
 		r.success(true)
 	})
 	var frame []byte

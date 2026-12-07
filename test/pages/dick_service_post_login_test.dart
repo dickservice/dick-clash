@@ -11,8 +11,13 @@ import 'package:fl_clash/pages/dick_service/tickets.dart';
 import 'package:fl_clash/pages/dick_service/gift_card.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_app.dart';
 
 // No transport calls: the supplied client is owned and closed by the test.
 class _Api extends DickServiceApi {
@@ -121,26 +126,30 @@ void main() {
   });
   tearDown(() => api.dio.close());
 
-  final pages = <({String name, Widget Function(_Api) build, String error})>[
+  final pages = [
     (
       name: 'Mine',
-      build: (api) => DickServiceMinePage(api: api, token: 'test'),
+      build: (_Api api) => DickServiceMinePage(api: api, token: 'test'),
       error: '我的信息加载失败',
+      refreshTooltip: '刷新',
     ),
     (
       name: 'Orders',
-      build: (api) => DickServiceOrdersPage(api: api, token: 'test'),
+      build: (_Api api) => DickServiceOrdersPage(api: api, token: 'test'),
       error: '订单加载失败',
+      refreshTooltip: '刷新订单',
     ),
     (
       name: 'Shop',
-      build: (api) => DickServiceShopPage(api: api),
+      build: (_Api api) => DickServiceShopPage(api: api),
       error: '套餐加载失败',
+      refreshTooltip: '刷新套餐',
     ),
     (
       name: 'Tickets',
-      build: (api) => DickServiceTicketsPage(api: api, token: 'test'),
+      build: (_Api api) => DickServiceTicketsPage(api: api, token: 'test'),
       error: '工单加载失败',
+      refreshTooltip: '刷新',
     ),
   ];
 
@@ -169,7 +178,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(ProviderScope(child: MaterialApp(home: page)));
+    await tester.pumpWidget(ProviderScope(child: TestApp(child: page)));
     await settle(tester);
   }
 
@@ -268,21 +277,37 @@ void main() {
   testWidgets(
     'redemption form uses all-sided SafeArea and a single-line field',
     (tester) async {
-      await mount(tester, const Scaffold(body: DickServiceGiftCardPage()));
-      final safeArea = tester.widget<SafeArea>(find.byType(SafeArea).first);
+      await mount(
+        tester,
+        const DickServiceScaffold(
+          title: 'Fixture',
+          body: DickServiceGiftCardPage(),
+        ),
+      );
+      final safeArea = tester.widget<SafeArea>(
+        find.descendant(
+          of: find.byType(DickServiceGiftCardPage),
+          matching: find.byType(SafeArea),
+        ),
+      );
       expect(safeArea.top, isTrue);
       expect(safeArea.bottom, isTrue);
       expect(safeArea.left, isTrue);
       expect(safeArea.right, isTrue);
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.maxLines, 1);
-      expect(find.byIcon(Icons.card_giftcard_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.done), findsOneWidget);
-      expect(find.byIcon(Icons.card_giftcard), findsNothing);
+      expect(findGlyph(AppGlyphs.sparkle), findsOneWidget);
+      expect(findGlyph(AppGlyphs.check), findsOneWidget);
+      expect(findGlyph(AppGlyphs.key), findsNothing);
       final descriptionFinder = find.text('输入官网兑换码，兑换成功后会刷新当前套餐与流量信息。');
       final description = tester.widget<Text>(descriptionFinder);
       final theme = Theme.of(tester.element(descriptionFinder));
-      expect(description.style?.fontSize, theme.textTheme.bodyMedium?.fontSize);
+      expect(
+        description.style?.fontSize,
+        AppTextStyle.body
+            .of(tester.element(find.byType(Scaffold).last))
+            .fontSize,
+      );
       expect(description.style?.color, theme.colorScheme.onSurfaceVariant);
     },
   );
@@ -296,11 +321,11 @@ void main() {
       ..ticketUpdatedAt = 'fixture time';
     await mount(tester, DickServiceTicketsPage(api: api, token: 'test'));
     expect(find.byType(Chip), findsOneWidget);
-    expect(find.byIcon(Icons.support_agent_outlined), findsOneWidget);
+    expect(findGlyph(AppGlyphs.compose), findsOneWidget);
     expect(find.text('处理中'), findsOneWidget);
     final statusChip = tester.widget<Chip>(find.byType(Chip));
-    expect(statusChip.clipBehavior, Clip.none);
-    expect(statusChip.visualDensity, VisualDensity.compact);
+    expect(statusChip.onDeleted, isNull);
+    expect(statusChip.selected, isFalse);
     expect(find.text('等待回复'), findsOneWidget);
     expect(find.text('等级 2'), findsOneWidget);
     expect(find.text('fixture time'), findsOneWidget);
@@ -312,8 +337,8 @@ void main() {
               matching: find.byType(Card),
             ),
           )
-          .margin,
-      isNull,
+          .radius,
+      AppCorner.xl,
     );
   });
 
@@ -333,11 +358,11 @@ void main() {
         },
       };
     await mount(tester, DickServiceShopPage(api: api));
-    expect(find.byIcon(Icons.local_mall_outlined), findsOneWidget);
+    expect(findGlyph(AppGlyphs.resources), findsOneWidget);
     final iconBox = tester.widget<Container>(
       find
           .ancestor(
-            of: find.byIcon(Icons.local_mall_outlined),
+            of: findGlyph(AppGlyphs.resources),
             matching: find.byType(Container),
           )
           .first,
@@ -347,19 +372,9 @@ void main() {
     final planCard = tester.widget<Card>(
       find.ancestor(of: find.text('test plan'), matching: find.byType(Card)),
     );
-    expect(planCard.margin, isNull);
-    expect(planCard.clipBehavior, Clip.antiAlias);
-    final planMaterial = tester.widget<Material>(
-      find.descendant(
-        of: find.byWidget(planCard),
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Material && widget.type == MaterialType.card,
-        ),
-      ),
-    );
-    final planTheme = Theme.of(tester.element(find.text('test plan')));
-    expect(planMaterial.elevation, 0);
-    expect(planMaterial.color, planTheme.colorScheme.surfaceContainerHighest);
+    expect(planCard.radius, AppCorner.xl);
+    expect(planCard.onPressed, isNull);
+    expect(planCard.fill, isNull);
     expect(find.text('1073741824 GB / 月'), findsOneWidget);
     final cardColumnFinder = find.descendant(
       of: find.byWidget(planCard),
@@ -399,13 +414,15 @@ void main() {
     expect(find.text('热门'), findsOneWidget);
     expect(find.text('高速'), findsOneWidget);
     for (final chip in tagChips) {
-      expect(chip.clipBehavior, Clip.none);
-      expect(chip.visualDensity, VisualDensity.compact);
+      expect(chip.onDeleted, isNull);
+      expect(chip.selected, isFalse);
     }
     final priceChipText = tester.widget<Text>(find.text('月付 ¥10'));
     expect(
       priceChipText.style?.fontSize,
-      planTheme.textTheme.labelMedium?.fontSize,
+      AppTextStyle.caption1
+          .of(tester.element(find.byType(Scaffold).last))
+          .fontSize,
     );
     final preview = tester.widget<Text>(find.text('line one\nline two'));
     expect(preview.maxLines, 12);
@@ -477,27 +494,24 @@ void main() {
     await mount(tester, DickServiceTicketsPage(api: api, token: 'test'));
     await tester.tap(find.byTooltip('创建工单'));
     await settle(tester);
-    final formColumn = find
-        .ancestor(of: find.text('新建工单'), matching: find.byType(Column))
-        .first;
-    final children = tester.widget<Column>(formColumn).children;
-    final priorityIndex = children.indexWhere(
-      (child) => child is DropdownButtonFormField<int>,
+    final title = find.descendant(
+      of: find.byType(SingleChildScrollView),
+      matching: find.text('新建工单'),
     );
-    final textFieldIndices = [
-      for (var index = 0; index < children.length; index++)
-        if (children[index] is TextField) index,
-    ];
-    expect(priorityIndex, greaterThan(textFieldIndices.first));
-    expect(priorityIndex, lessThan(textFieldIndices.last));
+    final subject = find.byType(TextField).first;
+    final priority = find.byType(DickServicePicker<int>);
+    final message = find.byType(TextField).last;
+    final priorityTop = tester.getTopLeft(priority).dy;
+    expect(priorityTop, greaterThanOrEqualTo(tester.getBottomLeft(subject).dy));
     expect(
-      tester
-          .widget<Text>(
-            find.descendant(of: formColumn, matching: find.text('新建工单')).first,
-          )
-          .style
-          ?.fontWeight,
-      FontWeight.bold,
+      tester.getTopLeft(message).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(priority).dy),
+    );
+    expect(
+      tester.widget<Text>(title).style?.fontWeight,
+      AppTextStyle.title2
+          .of(tester.element(title), emphasized: true)
+          .fontWeight,
     );
   });
 
@@ -508,7 +522,7 @@ void main() {
     await settle(tester);
     final button = find.widgetWithText(FilledButton, '提交工单');
     expect(
-      find.descendant(of: button, matching: find.byIcon(Icons.send_outlined)),
+      find.descendant(of: button, matching: findGlyph(AppGlyphs.send)),
       findsOneWidget,
     );
   });
@@ -528,7 +542,7 @@ void main() {
     final button = find.widgetWithText(FilledButton, '提交中...');
     final indicator = find.descendant(
       of: button,
-      matching: find.byType(CircularProgressIndicator),
+      matching: find.byType(ActivityIndicator),
     );
     expect(indicator, findsOneWidget);
     expect(
@@ -546,11 +560,11 @@ void main() {
       ..orderCreatedAt = 'fixture creation time'
       ..orderPeriod = 'month_price';
     await mount(tester, DickServiceOrdersPage(api: api, token: 'test'));
-    expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
+    expect(findGlyph(AppGlyphs.logs), findsOneWidget);
     final orderIconBox = tester.widget<Container>(
       find
           .ancestor(
-            of: find.byIcon(Icons.receipt_long_outlined),
+            of: findGlyph(AppGlyphs.logs),
             matching: find.byType(Container),
           )
           .first,
@@ -558,17 +572,24 @@ void main() {
     expect(orderIconBox.constraints?.minWidth, 44);
     expect(orderIconBox.constraints?.minHeight, 44);
     expect(find.text('fixture creation time'), findsOneWidget);
-    expect(find.byIcon(Icons.payments_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.calendar_month_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.schedule), findsOneWidget);
+    expect(findGlyph(AppGlyphs.exchanges), findsOneWidget);
+    for (final label in ['month_price', 'fixture creation time']) {
+      final metadataRow = find
+          .ancestor(of: find.text(label), matching: find.byType(Row))
+          .first;
+      expect(
+        find.descendant(of: metadataRow, matching: findGlyph(AppGlyphs.clock)),
+        findsOneWidget,
+      );
+    }
     final statusChip = tester.widget<Chip>(
       find.ancestor(of: find.text('已取消'), matching: find.byType(Chip)),
     );
-    expect(statusChip.clipBehavior, Clip.none);
-    expect(statusChip.visualDensity, VisualDensity.compact);
+    expect(statusChip.onDeleted, isNull);
+    expect(statusChip.selected, isFalse);
     final metadataWrap = tester.widget<Wrap>(
       find.ancestor(
-        of: find.byIcon(Icons.payments_outlined),
+        of: findGlyph(AppGlyphs.exchanges),
         matching: find.byType(Wrap),
       ),
     );
@@ -581,7 +602,7 @@ void main() {
         matching: find.byType(Card),
       ),
     );
-    expect(orderCard.clipBehavior, Clip.antiAlias);
+    expect(orderCard.radius, AppCorner.xl);
     expect(
       tester
           .widget<Card>(
@@ -590,8 +611,8 @@ void main() {
               matching: find.byType(Card),
             ),
           )
-          .margin,
-      isNull,
+          .radius,
+      AppCorner.xl,
     );
   });
 
@@ -654,7 +675,7 @@ void main() {
             1000,
       };
     await mount(tester, DickServiceMinePage(api: api, token: 'test'));
-    final icon = find.byIcon(Icons.workspace_premium_outlined);
+    final icon = findGlyph(AppGlyphs.star);
     expect(icon, findsOneWidget);
     final iconBox = tester.widget<Container>(
       find.ancestor(of: icon, matching: find.byType(Container)).first,
@@ -663,12 +684,21 @@ void main() {
     expect(iconBox.constraints?.minHeight, 48);
     final titleFinder = find.text('当前套餐');
     final title = tester.widget<Text>(titleFinder);
-    final theme = Theme.of(tester.element(titleFinder));
-    expect(title.style?.fontSize, theme.textTheme.bodySmall?.fontSize);
+    expect(
+      title.style?.fontSize,
+      AppTextStyle.footnote
+          .of(tester.element(find.byType(Scaffold).last))
+          .fontSize,
+    );
     expect(title.style?.fontWeight, isNot(FontWeight.bold));
     final planFinder = find.text('test plan');
     final plan = tester.widget<Text>(planFinder);
-    expect(plan.style?.fontWeight, FontWeight.w800);
+    expect(
+      plan.style?.fontWeight,
+      AppTextStyle.title2
+          .of(tester.element(planFinder), emphasized: true)
+          .fontWeight,
+    );
   });
 
   testWidgets('Mine info tiles use the AOT body-medium text slot', (
@@ -687,12 +717,22 @@ void main() {
     await mount(tester, DickServiceMinePage(api: api, token: 'test'));
     final labelFinder = find.text('剩余时间');
     final valueFinder = find.text('长期有效');
-    final theme = Theme.of(tester.element(labelFinder));
     final label = tester.widget<Text>(labelFinder);
     final value = tester.widget<Text>(valueFinder);
-    expect(label.style?.fontSize, theme.textTheme.bodyMedium?.fontSize);
-    expect(value.style?.fontSize, theme.textTheme.bodyMedium?.fontSize);
-    expect(value.style?.fontWeight, FontWeight.w800);
+    expect(
+      label.style?.fontSize,
+      AppTextStyle.body.of(tester.element(find.byType(Scaffold).last)).fontSize,
+    );
+    expect(
+      value.style?.fontSize,
+      AppTextStyle.body.of(tester.element(find.byType(Scaffold).last)).fontSize,
+    );
+    expect(
+      value.style?.fontWeight,
+      AppTextStyle.body
+          .of(tester.element(valueFinder), emphasized: true)
+          .fontWeight,
+    );
   });
 
   testWidgets('Mine info tiles use the AOT spacer before the value', (
@@ -721,14 +761,11 @@ void main() {
     await mount(tester, DickServiceMinePage(api: api, token: 'test'));
     final chips = tester
         .widgetList<Chip>(find.byType(Chip))
-        .where((chip) => chip.label is Text)
+        .where((chip) => chip.label.isNotEmpty)
         .toList();
     expect(chips, hasLength(2));
-    expect(
-      chips.every((chip) => chip.visualDensity == VisualDensity.compact),
-      isTrue,
-    );
-    expect(chips.every((chip) => chip.clipBehavior == Clip.none), isTrue);
+    expect(chips.every((chip) => !chip.selected), isTrue);
+    expect(chips.every((chip) => chip.onDeleted == null), isTrue);
   });
 
   testWidgets('Mine action card uses the AOT action icons', (tester) async {
@@ -739,32 +776,32 @@ void main() {
     await mount(tester, DickServiceMinePage(api: api, token: 'test'));
     final redeemTile = find.ancestor(
       of: find.text('兑换码兑换'),
-      matching: find.byType(ListTile),
+      matching: find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_MineActionRow',
+      ),
     );
     final resetTile = find.ancestor(
       of: find.text('重置订阅'),
-      matching: find.byType(ListTile),
+      matching: find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_MineActionRow',
+      ),
     );
     final logoutTile = find.ancestor(
       of: find.text('退出登录'),
-      matching: find.byType(ListTile),
+      matching: find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_MineActionRow',
+      ),
     );
     expect(
-      find.descendant(
-        of: redeemTile,
-        matching: find.byIcon(Icons.card_giftcard_outlined),
-      ),
+      find.descendant(of: redeemTile, matching: findGlyph(AppGlyphs.sparkle)),
       findsOneWidget,
     );
     expect(
-      find.descendant(
-        of: resetTile,
-        matching: find.byIcon(Icons.link_off_outlined),
-      ),
+      find.descendant(of: resetTile, matching: findGlyph(AppGlyphs.link)),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: logoutTile, matching: find.byIcon(Icons.logout)),
+      find.descendant(of: logoutTile, matching: findGlyph(AppGlyphs.export)),
       findsOneWidget,
     );
   });
@@ -777,46 +814,49 @@ void main() {
     await mount(tester, DickServiceMinePage(api: api, token: 'test'));
     final cardFinder = find.ancestor(
       of: find.text('兑换码兑换'),
-      matching: find.byType(Card),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Card && widget.onPressed == null,
+      ),
     );
     final card = tester.widget<Card>(cardFinder);
     expect(card.child, isA<Padding>());
-    final padding = card.child! as Padding;
+    final padding = card.child as Padding;
     expect(padding.padding, const EdgeInsets.all(12));
     expect(padding.child, isA<Column>());
   });
 
-  testWidgets('Mine summary and traffic cards use AOT 18px padding', (
-    tester,
-  ) async {
-    api
-      ..fail = false
-      ..populated = true
-      ..subscribeData = {
-        'plan_id': 1,
-        'transfer_enable': 1000,
-        'u': 900,
-        'd': 0,
-        'expired_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 86400,
-      };
-    await mount(tester, DickServiceMinePage(api: api, token: 'test'));
+  testWidgets(
+    'Mine summary and traffic cards use AOT 18 physical-pixel padding',
+    (tester) async {
+      api
+        ..fail = false
+        ..populated = true
+        ..subscribeData = {
+          'plan_id': 1,
+          'transfer_enable': 1000,
+          'u': 900,
+          'd': 0,
+          'expired_at': DateTime.now().millisecondsSinceEpoch ~/ 1000 + 86400,
+        };
+      await mount(tester, DickServiceMinePage(api: api, token: 'test'));
 
-    final summaryCard = tester.widget<Card>(
-      find.ancestor(of: find.text('当前套餐'), matching: find.byType(Card)),
-    );
-    final trafficCard = tester.widget<Card>(
-      find.ancestor(of: find.text('剩余流量'), matching: find.byType(Card)),
-    );
-    for (final card in [summaryCard, trafficCard]) {
-      expect(card.child, isA<Padding>());
-      expect((card.child! as Padding).padding, const EdgeInsets.all(18));
-    }
-    final alertCard = tester.widget<Card>(
-      find.ancestor(of: find.text('账号提醒'), matching: find.byType(Card)),
-    );
-    expect(alertCard.child, isA<Padding>());
-    expect((alertCard.child! as Padding).padding, const EdgeInsets.all(16));
-  });
+      final summaryCard = tester.widget<Card>(
+        find.ancestor(of: find.text('当前套餐'), matching: find.byType(Card)),
+      );
+      final trafficCard = tester.widget<Card>(
+        find.ancestor(of: find.text('剩余流量'), matching: find.byType(Card)),
+      );
+      for (final card in [summaryCard, trafficCard]) {
+        expect(card.child, isA<Padding>());
+        expect((card.child as Padding).padding, const EdgeInsets.all(18));
+      }
+      final alertCard = tester.widget<Card>(
+        find.ancestor(of: find.text('账号提醒'), matching: find.byType(Card)),
+      );
+      expect(alertCard.child, isA<Padding>());
+      expect((alertCard.child as Padding).padding, const EdgeInsets.all(16));
+    },
+  );
 
   testWidgets('Mine success list uses the AOT asymmetric padding', (
     tester,
@@ -894,7 +934,12 @@ void main() {
   );
 
   Future<void> pull(WidgetTester tester) async {
-    final bounds = tester.getRect(find.byType(ListView));
+    final bounds = tester.getRect(
+      find.descendant(
+        of: find.byType(DickServiceRefresh),
+        matching: find.byType(Scrollable),
+      ),
+    );
     await tester.dragFrom(
       Offset(bounds.center.dx, bounds.top + 100),
       const Offset(0, 450),
@@ -913,26 +958,27 @@ void main() {
       if (page.name == 'Orders' ||
           page.name == 'Shop' ||
           page.name == 'Tickets') {
-        final errorIcon = tester.widget<Icon>(
+        final errorIcon = tester.widget<GlyphIcon>(
           find.descendant(
             of: find.byType(DickServiceStateView),
             matching: find.byWidgetPredicate(
-              (widget) => widget is Icon && widget.size == 56,
+              (widget) => widget is GlyphIcon && widget.size == 56,
             ),
           ),
         );
         final errorTitle = tester.widget<Text>(find.text(page.error));
-        final theme = Theme.of(tester.element(find.text(page.error)));
         expect(errorIcon.size, 56);
         expect(
           errorTitle.style?.fontSize,
-          theme.textTheme.titleLarge?.fontSize,
+          AppTextStyle.title2
+              .of(tester.element(find.byType(Scaffold).last))
+              .fontSize,
         );
       } else if (page.name == 'Mine') {
-        final errorIcon = tester.widget<Icon>(
+        final errorIcon = tester.widget<GlyphIcon>(
           find.byWidgetPredicate(
             (widget) =>
-                widget is Icon && widget.icon == Icons.person_off_outlined,
+                widget is GlyphIcon && widget.glyph == AppGlyphs.account,
           ),
         );
         final errorTitle = tester.widget<Text>(find.text(page.error));
@@ -941,11 +987,15 @@ void main() {
         expect(errorIcon.size, 56);
         expect(
           errorTitle.style?.fontSize,
-          theme.textTheme.titleLarge?.fontSize,
+          AppTextStyle.title2
+              .of(tester.element(find.byType(Scaffold).last))
+              .fontSize,
         );
         expect(
           errorDetail.style?.fontSize,
-          theme.textTheme.bodyMedium?.fontSize,
+          AppTextStyle.body
+              .of(tester.element(find.byType(Scaffold).last))
+              .fontSize,
         );
         expect(errorDetail.style?.color, theme.colorScheme.onSurfaceVariant);
       }
@@ -960,7 +1010,14 @@ void main() {
       await settle(tester);
       expect(api.loads, 2);
       expect(find.text(page.error), findsOneWidget);
-      await tester.tap(find.widgetWithIcon(IconButton, Icons.refresh));
+      if (page.name == 'Shop') {
+        final context = tester.element(find.byType(DickServiceScaffold));
+        await tester.tap(find.byTooltip(UiLocalizations.of(context).more));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(page.refreshTooltip));
+      } else {
+        await tester.tap(find.byTooltip(page.refreshTooltip));
+      }
       await settle(tester);
       expect(api.loads, 3);
       expect(find.text(page.error), findsOneWidget);
@@ -998,7 +1055,7 @@ void main() {
         api.fail = true;
         var finished = false;
         final refresh = tester
-            .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+            .widget<DickServiceRefresh>(find.byType(DickServiceRefresh))
             .onRefresh()
             .then((_) => finished = true);
         await tester.pump();
@@ -1032,7 +1089,7 @@ void main() {
       (tester) async {
         api.pending = Completer<void>();
         await tester.pumpWidget(
-          ProviderScope(child: MaterialApp(home: page.build(api))),
+          ProviderScope(child: TestApp(child: page.build(api))),
         );
         await tester.pump();
         await flushAsync(tester);
@@ -1051,21 +1108,21 @@ void main() {
       build: (api) => DickServiceOrdersPage(api: api, token: 'test'),
       title: '暂无订单',
       action: '刷新',
-      icon: Icons.receipt_long_outlined,
+      icon: AppGlyphs.logs,
     ),
     (
       name: 'Shop',
       build: (api) => DickServiceShopPage(api: api),
       title: '暂无可购买套餐',
       action: '刷新',
-      icon: Icons.inventory_2_outlined,
+      icon: AppGlyphs.resources,
     ),
     (
       name: 'Tickets',
       build: (api) => DickServiceTicketsPage(api: api, token: 'test'),
       title: '暂无工单',
       action: '新建工单',
-      icon: Icons.support_agent,
+      icon: AppGlyphs.compose,
     ),
   ]) {
     testWidgets('${page.name}: empty state matches AOT child order and sizes', (
@@ -1075,22 +1132,20 @@ void main() {
       await mount(tester, page.build(api));
       final empty = tester.widget<ListView>(find.byType(ListView).last);
       expect(empty.padding, const EdgeInsets.all(24));
-      final icon = tester.widget<Icon>(find.byIcon(page.icon));
+      final icon = tester.widget<GlyphIcon>(findGlyph(page.icon));
       expect(icon.size, isNull);
       final title = tester.widget<Text>(find.text(page.title));
       expect(title.textAlign, TextAlign.center);
       expect(
         title.style?.fontSize,
-        Theme.of(
-          tester.element(find.text(page.title)),
-        ).textTheme.bodyMedium?.fontSize,
+        AppTextStyle.body.of(tester.element(find.text(page.title))).fontSize,
       );
       expect(find.widgetWithText(FilledButton, page.action), findsOneWidget);
       final initialSpacer = find.byWidgetPredicate(
         (widget) => widget is SizedBox && widget.height == 32,
       );
       expect(initialSpacer, findsOneWidget);
-      final iconFinder = find.byIcon(page.icon);
+      final iconFinder = findGlyph(page.icon);
       final titleFinder = find.text(page.title);
       final buttonFinder = find.widgetWithText(FilledButton, page.action);
       expect(
@@ -1154,33 +1209,24 @@ void main() {
     await mount(tester, DickServiceTicketsPage(api: api, token: 'test'));
     await tester.tap(find.byTooltip('创建工单'));
     await settle(tester);
-    final dropdown = find.byType(DropdownButtonFormField<int>);
-    tester.widget<DropdownButtonFormField<int>>(dropdown).onChanged!(2);
+    final dropdown = find.byType(DickServicePicker<int>);
+    tester.widget<DickServicePicker<int>>(dropdown).onChanged!(2);
     await tester.pump();
-    expect(
-      tester.widget<DropdownButtonFormField<int>>(dropdown).initialValue,
-      2,
-    );
-    tester.widget<DropdownButtonFormField<int>>(dropdown).onChanged!(null);
+    expect(tester.widget<DickServicePicker<int>>(dropdown).initialValue, 2);
+    tester.widget<DickServicePicker<int>>(dropdown).onChanged!(null);
     await tester.pump();
-    expect(
-      tester.widget<DropdownButtonFormField<int>>(dropdown).initialValue,
-      0,
-    );
+    expect(tester.widget<DickServicePicker<int>>(dropdown).initialValue, 0);
     await tester.enterText(find.byType(TextField).at(0), 'subject');
     await tester.enterText(find.byType(TextField).at(1), 'message');
     await tester.tap(find.text('提交工单'));
     await tester.pump();
     await flushAsync(tester);
     expect(api.submittedLevel, 0);
-    expect(
-      tester.widget<DropdownButtonFormField<int>>(dropdown).onChanged,
-      isNull,
-    );
+    expect(tester.widget<DickServicePicker<int>>(dropdown).onChanged, isNull);
     api.ticketSubmission.completeError(Exception('selection fixture'));
     await settle(tester);
     expect(
-      tester.widget<DropdownButtonFormField<int>>(dropdown).onChanged,
+      tester.widget<DickServicePicker<int>>(dropdown).onChanged,
       isNotNull,
     );
   });
@@ -1245,3 +1291,7 @@ void main() {
     },
   );
 }
+
+Finder findGlyph(Glyph glyph) => find.byWidgetPredicate(
+  (widget) => widget is GlyphIcon && widget.glyph == glyph,
+);

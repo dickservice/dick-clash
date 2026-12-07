@@ -665,7 +665,10 @@ mod tests {
         assert_eq!(source.len(), MAX_SOURCE_BYTES);
         match request(&handle, Command::EvaluateRooted(source)) {
             Reply::Evaluated(output) => {
-                assert_eq!(serde_json::from_str::<Json>(&output).unwrap()[2], json!(["int", 42]));
+                assert_eq!(
+                    serde_json::from_str::<Json>(&output).unwrap()[2],
+                    json!(["int", 42])
+                );
                 match request(&handle, Command::Snapshot) {
                     Reply::Evaluated(snapshot) => assert_eq!(snapshot, output),
                     other => panic!("unexpected reply: {other:?}"),

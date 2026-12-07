@@ -6,10 +6,15 @@ import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/pages/dick_service/mine.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/pages/dick_service/_common.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_app.dart';
 
 const _token = 'offline-mine-presentation';
 
@@ -86,11 +91,11 @@ class _RenewingPlan extends DickServiceSubscribe {
 }
 
 Finder _cardFor(String label) =>
-    find.ancestor(of: find.text(label), matching: find.byType(Card));
+    find.ancestor(of: find.text(label), matching: find.byType(Card)).last;
 
 Column _cardColumn(WidgetTester tester, String label) {
   final card = tester.widget<Card>(_cardFor(label));
-  return (card.child! as Padding).child! as Column;
+  return (card.child as Padding).child! as Column;
 }
 
 Finder _infoRow(String label) => find.byWidgetPredicate(
@@ -103,31 +108,34 @@ void _expectInfoRow(
   WidgetTester tester, {
   required String label,
   required String value,
-  required IconData icon,
+  required Glyph icon,
 }) {
   final finder = _infoRow(label);
   final row = tester.widget<Row>(finder);
   final theme = Theme.of(tester.element(finder));
   expect(row.mainAxisSize, MainAxisSize.max);
   expect(row.children, hasLength(5));
-  final rowIcon = row.children[0] as Icon;
-  expect(rowIcon.icon, icon);
+  final rowIcon = row.children[0] as GlyphIcon;
+  expect(rowIcon.glyph, icon);
   expect(rowIcon.color, theme.colorScheme.onSurfaceVariant);
   expect((row.children[1] as SizedBox).width, 10);
   final rowLabel = row.children[2] as Text;
   expect(rowLabel.data, label);
   expect(
     rowLabel.style,
-    theme.textTheme.bodyMedium?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    ),
+    AppTextStyle.body
+        .of(tester.element(find.byType(Scaffold).last))
+        .copyWith(color: theme.colorScheme.onSurfaceVariant),
   );
   expect(row.children[3], isA<Spacer>());
   final rowValue = row.children[4] as Text;
   expect(rowValue.data, value);
   expect(
     rowValue.style,
-    theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w800),
+    AppTextStyle.body.of(
+      tester.element(find.byType(Scaffold).last),
+      emphasized: true,
+    ),
   );
 }
 
@@ -138,21 +146,9 @@ void _expectFilledCard(
 }) {
   final cardFinder = _cardFor(label);
   final theme = Theme.of(tester.element(cardFinder));
-  final material = tester.widget<Material>(
-    find.descendant(
-      of: cardFinder,
-      matching: find.byWidgetPredicate(
-        (widget) => widget is Material && widget.type == MaterialType.card,
-      ),
-    ),
-  );
-  expect(material.elevation, 0);
-  expect(
-    material.color,
-    alert
-        ? theme.colorScheme.tertiaryContainer
-        : theme.colorScheme.surfaceContainerHighest,
-  );
+  final card = tester.widget<Card>(cardFinder);
+  expect(card.fill, alert ? theme.colorScheme.tertiaryContainer : isNull);
+  expect(card.onPressed, isNull);
 }
 
 Future<void> _flushAsync(WidgetTester tester) async {
@@ -178,17 +174,15 @@ Future<void> _mount(
     await tester.pump();
   });
   await tester.pumpWidget(
-    ProviderScope(
-      child: MaterialApp(
-        theme: ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.indigo,
-            brightness: brightness,
-          ),
+    TestApp(
+      wrapInProviderScope: true,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xff3f51b5),
+          brightness: brightness,
         ),
-        home: DickServiceMinePage(token: _token, api: api),
       ),
+      child: DickServiceMinePage(token: _token, api: api),
     ),
   );
   await _flushAsync(tester);
@@ -247,19 +241,22 @@ void main() {
     'toolbar keeps outlined gift, logout, refresh order while loading',
     (tester) async {
       await _mount(tester, api);
-      final toolbar = tester.widget<AppBar>(find.byType(AppBar));
-      final actions = toolbar.actions!.cast<IconButton>();
+      final toolbar = tester.widget<Scaffold>(find.byType(Scaffold));
+      final actions = toolbar.iconActions;
       expect(actions.map((action) => action.tooltip), ['兑换码', '退出登录', '刷新']);
-      expect(actions.map((action) => (action.icon as Icon).icon), [
-        Icons.card_giftcard_outlined,
-        Icons.logout,
-        Icons.refresh,
+      expect(actions.map((action) => action.glyph), [
+        AppGlyphs.sparkle,
+        AppGlyphs.export,
+        AppGlyphs.refresh,
       ]);
       expect(actions.every((action) => action.onPressed != null), isTrue);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.byType(Card), findsNothing);
+      expect(find.byType(ActivityIndicator), findsOneWidget);
+      expect(
+        find.descendant(of: find.byType(ListView), matching: find.byType(Card)),
+        findsNothing,
+      );
       await _succeed(tester, api, _plan());
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(ActivityIndicator), findsNothing);
       expect(find.text('我的'), findsOneWidget);
     },
   );
@@ -280,13 +277,16 @@ void main() {
       expect(theme.brightness, brightness);
       expect(
         tester.widget<Text>(titleFinder).style,
-        theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+        AppTextStyle.footnote
+            .of(tester.element(find.byType(Scaffold).last))
+            .copyWith(color: theme.colorScheme.onSurfaceVariant),
       );
       expect(
         tester.widget<Text>(find.text('离线套餐')).style,
-        theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+        AppTextStyle.title2.of(
+          tester.element(find.byType(Scaffold).last),
+          emphasized: true,
+        ),
       );
       final column = _cardColumn(tester, '当前套餐');
       expect(column.crossAxisAlignment, CrossAxisAlignment.start);
@@ -307,13 +307,13 @@ void main() {
         tester,
         label: '剩余时间',
         value: '长期有效',
-        icon: Icons.event_available_outlined,
+        icon: AppGlyphs.clock,
       );
       _expectInfoRow(
         tester,
         label: '重置流量',
         value: '3 天后',
-        icon: Icons.restart_alt,
+        icon: AppGlyphs.reset,
       );
       final remaining = tester.getRect(_infoRow('剩余时间'));
       final reset = tester.getRect(_infoRow('重置流量'));
@@ -325,9 +325,9 @@ void main() {
         remaining.width,
         closeTo(tester.getSize(find.byWidget(column)).width, 0.001),
       );
-      expect((summary.child! as Padding).padding, const EdgeInsets.all(18));
+      expect((summary.child as Padding).padding, const EdgeInsets.all(18));
       _expectFilledCard(tester, '当前套餐');
-      expect(find.byIcon(Icons.schedule_outlined), findsNothing);
+      expect(findGlyph(AppGlyphs.clock), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -349,7 +349,9 @@ void main() {
         expect((column.children[3] as SizedBox).height, 10);
       }
       expect(find.text('账号提醒'), findsNothing);
-      expect(find.byType(Card), findsNWidgets(3));
+      expect(_cardFor('当前套餐'), findsOneWidget);
+      expect(_cardFor('剩余流量'), findsOneWidget);
+      expect(_cardFor('兑换码兑换'), findsOneWidget);
     });
   }
 
@@ -358,7 +360,9 @@ void main() {
   ) async {
     await _mount(tester, api);
     await _succeed(tester, api, const _RenewingPlan());
-    expect(find.byType(Card), findsNWidgets(4));
+    for (final label in ['当前套餐', '账号提醒', '剩余流量', '兑换码兑换']) {
+      expect(_cardFor(label), findsOneWidget);
+    }
     for (final label in ['当前套餐', '账号提醒', '剩余流量', '兑换码兑换']) {
       _expectFilledCard(tester, label, alert: label == '账号提醒');
     }
@@ -378,14 +382,20 @@ void main() {
     final heading = traffic.children[0] as Text;
     expect(
       heading.style,
-      theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+      AppTextStyle.headline.of(
+        tester.element(find.byType(Scaffold).last),
+        emphasized: true,
+      ),
     );
     expect((traffic.children[1] as SizedBox).height, 12);
     final remaining = traffic.children[2] as Text;
     expect(remaining.data, '50B');
     expect(
       remaining.style,
-      theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w900),
+      AppTextStyle.largeTitle.of(
+        tester.element(find.byType(Scaffold).last),
+        emphasized: true,
+      ),
     );
     expect((traffic.children[3] as SizedBox).height, 12);
     expect((traffic.children[5] as SizedBox).height, 12);
@@ -401,18 +411,17 @@ void main() {
     expect(find.text('已用 950B'), findsOneWidget);
     expect(find.text('总量 1000B'), findsOneWidget);
     for (final chip in tester.widgetList<Chip>(find.byType(Chip))) {
-      expect(chip.visualDensity, VisualDensity.compact);
-      expect(chip.clipBehavior, Clip.none);
+      expect(chip.selected, isFalse);
+      expect(chip.onDeleted, isNull);
     }
     final alert = _cardColumn(tester, '账号提醒');
     expect(alert.children, hasLength(7));
     final alertHeading = (alert.children[0] as Row).children.last as Text;
     expect(
       alertHeading.style,
-      theme.textTheme.titleMedium?.copyWith(
-        color: theme.colorScheme.onTertiaryContainer,
-        fontWeight: FontWeight.w800,
-      ),
+      AppTextStyle.headline
+          .of(tester.element(find.byType(Scaffold).last))
+          .copyWith(color: theme.colorScheme.onTertiaryContainer),
     );
     expect((alert.children[1] as SizedBox).height, 10);
     expect((alert.children[2] as Text).data, startsWith('套餐即将到期：剩余 2 天'));
@@ -424,9 +433,9 @@ void main() {
     expect(find.widgetWithText(FilledButton, '重置流量'), findsOneWidget);
     final actionColumn = _cardColumn(tester, '兑换码兑换');
     expect(
-      actionColumn.children.whereType<ListTile>().map(
-        (tile) => (tile.title! as Text).data,
-      ),
+      actionColumn.children
+          .where((child) => child.runtimeType.toString() == '_MineActionRow')
+          .map((row) => ((row as dynamic).title as Text).data),
       ['兑换码兑换', '重置订阅', '退出登录'],
     );
   });
@@ -435,7 +444,7 @@ void main() {
     (name: 'renewal only', plan: const _RenewingPlan(used: 250), renewal: true),
     (name: 'traffic only', plan: _plan(used: 900), renewal: false),
   ]) {
-    testWidgets('single alert branch uses its 10px gap: ${fixture.name}', (
+    testWidgets('single alert branch uses its 10 dp gap: ${fixture.name}', (
       tester,
     ) async {
       await _mount(tester, api);
@@ -480,7 +489,7 @@ void main() {
       ]) {
         final result = builder.builder(context, snapshot);
         expect(result, isA<Center>());
-        expect((result as Center).child, isA<CircularProgressIndicator>());
+        expect((result as Center).child, isA<ActivityIndicator>());
       }
     }
     await _succeed(tester, api, _plan());
@@ -495,20 +504,20 @@ void main() {
     final errorList = tester.widget<ListView>(find.byType(ListView));
     expect(errorList.physics, isA<AlwaysScrollableScrollPhysics>());
     expect(errorList.padding, const EdgeInsets.all(24));
-    final icon = tester.widget<Icon>(find.byIcon(Icons.person_off_outlined));
+    final icon = tester.widget<GlyphIcon>(findGlyph(AppGlyphs.account));
     final theme = Theme.of(tester.element(find.text('我的信息加载失败')));
     expect(icon.size, 56);
     expect(icon.color, theme.colorScheme.error);
     expect(
       tester.widget<Text>(find.text('offline presentation failure')).style,
-      theme.textTheme.bodyMedium?.copyWith(
-        color: theme.colorScheme.onSurfaceVariant,
-      ),
+      AppTextStyle.body
+          .of(tester.element(find.byType(Scaffold).last))
+          .copyWith(color: theme.colorScheme.onSurfaceVariant),
     );
     await tester.tap(find.byTooltip('刷新'));
     await _flushAsync(tester);
     expect(api.requests, hasLength(2));
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(ActivityIndicator), findsOneWidget);
     await _fail(tester, api);
     await tester.tap(find.widgetWithText(FilledButton, '重试'));
     await _flushAsync(tester);
@@ -516,7 +525,7 @@ void main() {
     await _fail(tester, api);
     var finished = false;
     final refresh = tester
-        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .widget<DickServiceRefresh>(find.byType(DickServiceRefresh))
         .onRefresh()
         .then((_) => finished = true);
     await _flushAsync(tester);
@@ -570,7 +579,7 @@ void main() {
     await _succeed(tester, api, _plan());
     var finished = false;
     final refresh = tester
-        .widget<RefreshIndicator>(find.byType(RefreshIndicator))
+        .widget<DickServiceRefresh>(find.byType(DickServiceRefresh))
         .onRefresh()
         .then((_) => finished = true);
     await _flushAsync(tester);
@@ -593,7 +602,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, '重置流量'));
       await tester.pumpAndSettle();
       expect(find.text('当前套餐没有可用的重置流量价格，请到官网处理'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ListTile, '重置订阅'));
+      await tester.tap(find.text('重置订阅'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
       await tester.tap(find.widgetWithText(FilledButton, '继续'));
@@ -613,3 +622,7 @@ void main() {
     },
   );
 }
+
+Finder findGlyph(Glyph glyph) => find.byWidgetPredicate(
+  (widget) => widget is GlyphIcon && widget.glyph == glyph,
+);

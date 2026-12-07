@@ -2,12 +2,18 @@ import 'dart:async';
 
 import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
+import 'package:fl_clash/features/form/form_row.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/pages/dick_service/shop.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_app.dart';
 
 // In-memory API double: never creates a network request or payment WebView.
 class _Api extends DickServiceApi {
@@ -85,7 +91,9 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(MaterialApp(home: DickServiceShopPage(api: api)));
+    await tester.pumpWidget(
+      TestApp(wrapInProviderScope: true, child: DickServiceShopPage(api: api)),
+    );
     await settle(tester);
     await tester.tap(find.text('创建订单并打开支付'));
     await settle(tester);
@@ -100,7 +108,9 @@ void main() {
     tester,
   ) async {
     api.withoutPrices = true;
-    await tester.pumpWidget(MaterialApp(home: DickServiceShopPage(api: api)));
+    await tester.pumpWidget(
+      TestApp(wrapInProviderScope: true, child: DickServiceShopPage(api: api)),
+    );
     await settle(tester);
     final button = find.widgetWithText(FilledButton, '创建订单并打开支付');
     expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
@@ -114,10 +124,7 @@ void main() {
     await prefs.setString(kDickServiceAuthDataKey, 'saved-auth');
     await open(tester);
     expect(find.byType(TextField), findsOneWidget);
-    expect(
-      tester.widget<TextField>(find.byType(TextField)).decoration?.labelText,
-      '优惠码（可选）',
-    );
+    expect(find.widgetWithText(FormRow, '优惠码（可选）'), findsOneWidget);
     await tester.tap(submit());
     await settle(tester);
     expect(api.calls, ['order:saved-auth:month_price:7:null']);
@@ -140,19 +147,22 @@ void main() {
     final sheetTheme = Theme.of(tester.element(selectedSummaryFinder));
     expect(
       selectedSummary.style,
-      sheetTheme.textTheme.titleSmall?.copyWith(
-        color: sheetTheme.colorScheme.primary,
-        fontWeight: FontWeight.w800,
-      ),
+      AppTextStyle.subheadline
+          .of(tester.element(find.byType(Scaffold).last), emphasized: true)
+          .copyWith(color: sheetTheme.colorScheme.primary),
     );
-    expect(account.decoration?.labelText, '官网账号邮箱');
-    expect(password.decoration?.labelText, '官网密码');
-    expect(account.decoration?.prefixIcon, isA<Icon>());
+    expect(find.widgetWithText(FormRow, '官网账号邮箱'), findsOneWidget);
+    expect(find.widgetWithText(FormRow, '官网密码'), findsOneWidget);
+    expect(find.widgetWithText(FormRow, '优惠码（可选）'), findsOneWidget);
+    expect(account.decoration?.prefixIcon, isA<GlyphIcon>());
     expect(
-      (account.decoration?.prefixIcon as Icon).icon,
-      Icons.alternate_email,
+      (account.decoration?.prefixIcon as GlyphIcon).glyph,
+      AppGlyphs.account,
     );
-    expect((password.decoration?.prefixIcon as Icon).icon, Icons.lock_outline);
+    expect(
+      (password.decoration?.prefixIcon as GlyphIcon).glyph,
+      AppGlyphs.lock,
+    );
     expect(account.keyboardType, TextInputType.emailAddress);
     expect(account.autofillHints, [
       AutofillHints.username,
@@ -160,12 +170,9 @@ void main() {
     ]);
     expect(password.keyboardType, TextInputType.text);
     expect(password.autofillHints, [AutofillHints.password]);
-    expect(coupon.decoration?.labelText, '优惠码（可选）');
-    expect(
-      (coupon.decoration?.prefixIcon as Icon).icon,
-      Icons.confirmation_number_outlined,
-    );
-    expect(coupon.textCapitalization, TextCapitalization.none);
+    expect(coupon.decoration?.hintText, isEmpty);
+    expect((coupon.decoration?.prefixIcon as GlyphIcon).glyph, AppGlyphs.key);
+    expect(coupon.obscureText, isFalse);
     expect(coupon.textAlign, TextAlign.start);
   });
 

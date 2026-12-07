@@ -14,9 +14,9 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/test_app.dart';
@@ -34,17 +34,6 @@ class _Client extends Mock implements HttpClient {}
 class _Request extends Mock implements HttpClientRequest {}
 
 class _Headers extends Mock implements HttpHeaders {}
-
-class _Paths extends PathProviderPlatform {
-  _Paths(this.root);
-  final String root;
-  @override
-  Future<String?> getTemporaryPath() async => root;
-  @override
-  Future<String?> getApplicationSupportPath() async => root;
-  @override
-  Future<String?> getApplicationCachePath() async => root;
-}
 
 class _Response extends Stream<List<int>> implements HttpClientResponse {
   _Response(this.bytes, this.headers);
@@ -185,27 +174,30 @@ void main() {
       final oldPreferences = preferences.sharedPreferencesCompleter;
       preferences.sharedPreferencesCompleter = Completer()..complete(prefs);
       final root = Directory.systemTemp.createTempSync('dick_flow_');
-      final oldPaths = PathProviderPlatform.instance;
-      PathProviderPlatform.instance = _Paths(root.path);
-      // Initialize the singleton before replacing its directory completers.
-      await appPath.dataDir.future;
-      await appPath.tempDir.future;
-      final oldDataDir = appPath.dataDir;
-      final oldTempDir = appPath.tempDir;
-      appPath.dataDir = Completer()..complete(root);
-      appPath.tempDir = Completer()..complete(root);
+      final oldSupportDirectory = AppPath.supportDirectory;
+      final oldTemporaryDirectory = AppPath.temporaryDirectory;
+      final oldCacheDirectory = AppPath.cacheDirectory;
+      final oldDownloadDirectory = AppPath.downloadDirectory;
+      AppPath.supportDirectory = () async => root;
+      AppPath.temporaryDirectory = () async => root;
+      AppPath.cacheDirectory = () async => root;
+      AppPath.downloadDirectory = () async => root;
+      await appPath.rebind();
       final oldHttp = HttpOverrides.current;
       final http = _OfflineHttp();
       HttpOverrides.global = http;
       final core = _Core();
       final validating = Completer<String>();
-      final allowValidation = Completer<String>();
+      final allowValidation = Completer<String?>();
       when(() => core.validateConfig(any())).thenAnswer((call) async {
         final path = call.positionalArguments.single as String;
         expect(await File(path).readAsString(), _yaml);
         validating.complete(path);
         return allowValidation.future;
       });
+      when(
+        () => core.convertProxies(any()),
+      ).thenAnswer((_) async => const <Map<String, dynamic>>[]);
       when(() => core.clearEffect(any())).thenAnswer((_) async => '');
       final container = ProviderContainer(
         overrides: [
@@ -229,9 +221,18 @@ void main() {
         selectionSubscription.close();
         container.dispose();
         HttpOverrides.global = oldHttp;
-        PathProviderPlatform.instance = oldPaths;
-        appPath.dataDir = oldDataDir;
-        appPath.tempDir = oldTempDir;
+        // Rebind while every path provider is still a host-safe callback;
+        // restoring the platform callbacks first would invoke unavailable
+        // path_provider methods during teardown on the test host.
+        AppPath.supportDirectory = () async => Directory.systemTemp;
+        AppPath.temporaryDirectory = () async => Directory.systemTemp;
+        AppPath.cacheDirectory = () async => Directory.systemTemp;
+        AppPath.downloadDirectory = () async => Directory.systemTemp;
+        await appPath.rebind();
+        AppPath.supportDirectory = oldSupportDirectory;
+        AppPath.temporaryDirectory = oldTemporaryDirectory;
+        AppPath.cacheDirectory = oldCacheDirectory;
+        AppPath.downloadDirectory = oldDownloadDirectory;
         preferences.sharedPreferencesCompleter = oldPreferences;
         await root.delete(recursive: true);
       });
@@ -311,7 +312,7 @@ void main() {
       expect(cache.lastSubscribeSyncAt, greaterThan(0));
       expect(cache.lastLocalCheckAt, greaterThan(0));
 
-      allowValidation.complete('');
+      allowValidation.complete(null);
       await drainUntil(() => completions == 1);
       await tester.pumpAndSettle();
       final bound = profileAtCompletion!;
@@ -335,6 +336,7 @@ void main() {
       );
       expect(saved, _yaml);
       verify(() => core.validateConfig(any())).called(1);
+      verifyNever(() => core.convertProxies(any()));
       expect(http.exchanges.map((e) => e.uri.path), [
         DickServiceApi.epLogin,
         DickServiceApi.epGetSubscribe, // login validates URL

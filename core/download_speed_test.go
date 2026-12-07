@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"context"
@@ -181,14 +181,7 @@ func TestDownloadSpeedMethodsUseTypedResults(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result := make(chan []byte, 1)
-			response := MethodResponse{
-				ID: "speed-test",
-				completion: &responseCompletion{sink: func(data []byte) error {
-					result <- data
-					return nil
-				}},
-			}
-			methodHandlers[tc.method](&MethodCall{ID: "speed-test", Method: tc.method, Arguments: []byte(tc.arguments)}, response)
+			dispatchMethodCall(&MethodCall{ID: "speed-test", Method: tc.method, Arguments: []byte(tc.arguments)}, func(data []byte) { result <- data })
 			select {
 			case data := <-result:
 				var envelope struct {

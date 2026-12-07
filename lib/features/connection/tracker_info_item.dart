@@ -1,273 +1,211 @@
+import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
-import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/widgets.dart';
 
-class TrackerInfoItem extends ConsumerWidget {
+import 'tracker_app_well.dart';
+import 'tracker_clock.dart';
+import 'tracker_menu.dart';
+import 'tracker_selection.dart';
+import 'tracker_texts.dart';
+
+List<PopupMenuItem> trackerInfoMenuItems(
+  BuildContext context,
+  TrackerInfo trackerInfo, {
+  ValueChanged<TrackerInfo>? onClose,
+}) {
+  final appLocalizations = context.appLocalizations;
+  final metadata = trackerInfo.metadata;
+  final destination = trackerEndpointText(
+    metadata.destinationIP,
+    metadata.destinationPort,
+  );
+  final menuActions = TrackerMenuScope.of(context);
+  final close = onClose ?? menuActions?.close;
+  final onlyApp = menuActions?.onlyApp;
+  final hideHost = menuActions?.hideHost;
+  // The row that opened the menu can leave the list before its sheet opens.
+  final formHost = Navigator.of(context).overlay!.context;
+  return [
+    if (close != null && trackerInfo.isActive)
+      PopupMenuItem(
+        glyph: AppGlyphs.block,
+        label: appLocalizations.closeConnection,
+        danger: true,
+        onPressed: () => close(trackerInfo),
+      ),
+    if (metadata.host.isNotEmpty)
+      copyMenuItem(
+        appLocalizations.copyHost,
+        trackerCopyText(trackerInfo),
+        section: const PopupMenuSection(),
+      ),
+    if (metadata.host.isEmpty && destination.isNotEmpty)
+      copyMenuItem(
+        appLocalizations.copyDestination,
+        trackerCopyText(trackerInfo),
+        section: const PopupMenuSection(),
+      ),
+    if (onlyApp != null && metadata.process.isNotEmpty)
+      PopupMenuItem(
+        glyph: AppGlyphs.filter,
+        label: appLocalizations.onlyThisApp,
+        section: const PopupMenuSection(),
+        onPressed: () => onlyApp(trackerInfo),
+      ),
+    if (hideHost != null && trackerInfo.title.isNotEmpty)
+      PopupMenuItem(
+        glyph: AppGlyphs.eyeOff,
+        label: appLocalizations.hideThisHost,
+        section: onlyApp == null || metadata.process.isEmpty
+            ? const PopupMenuSection()
+            : null,
+        onPressed: () => hideHost(trackerInfo),
+      ),
+    if (rsFeature && metadata.mitm)
+      PopupMenuItem(
+        glyph: AppGlyphs.eye,
+        label: appLocalizations.viewHttp,
+        section: const PopupMenuSection(),
+        onPressed: () => showTrackerInfoDetail(
+          formHost,
+          trackerInfo,
+          appLocalizations.details(appLocalizations.connection),
+          opensRequests: true,
+        ),
+      ),
+  ];
+}
+
+class TrackerInfoItem extends StatelessWidget {
   final TrackerInfo trackerInfo;
-  final Function(String)? onClickKeyword;
-  final Widget? trailing;
+  final ValueChanged<TrackerInfo>? onClose;
   final String detailTitle;
+
+  /// With its latest traffic, which [traffic] tells of.
+  final ValueGetter<TrackerInfo>? latest;
+  final Listenable? traffic;
 
   const TrackerInfoItem({
     super.key,
     required this.trackerInfo,
-    this.onClickKeyword,
-    this.trailing,
+    this.onClose,
     required this.detailTitle,
+    this.latest,
+    this.traffic,
   });
-
-  Widget _buildMeta(BuildContext context) {
-    final traffic = Traffic(up: trackerInfo.upload, down: trackerInfo.download);
-    final chains = trackerInfo.chains;
-    final metaText =
-        '${trackerInfo.start.getLastUpdateTimeDesc(context)} · ${traffic.desc}';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 2),
-          child: Text(
-            metaText,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.textTheme.bodySmall?.copyWith(
-              color: context.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        if (chains.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 0),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                for (final chain in chains)
-                  CommonChip(
-                    label: chain,
-                    onPressed: () => onClickKeyword?.call(chain),
-                  ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context, ref) {
-    final showIcon = ref.watch(
-      patchClashConfigProvider.select(
-        (state) =>
-            state.findProcessMode == FindProcessMode.always && system.isAndroid,
-      ),
-    );
-    final process = trackerInfo.metadata.process;
-    final icon = showIcon
-        ? GestureDetector(
-            onTap: () {
-              if (process.isEmpty) return;
-              onClickKeyword?.call(process);
-            },
-            child: Padding(
-              padding: const EdgeInsetsGeometry.only(top: 6),
-              child: PackageIcon(packageName: process, size: 44),
-            ),
-          )
-        : null;
-    return ListItem(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-        vertical: 8,
-      ).copyWith(bottom: 12),
-      minVerticalPadding: 0,
-      horizontalTitleGap: 12,
-      tileTitleAlignment: ListTileTitleAlignment.top,
-      onTap: () {
-        showExtend(
-          context,
-          builder: (_) {
-            return AdaptiveSheetScaffold(
-              sheetTransparentToolBar: true,
-              body: TrackerInfoDetailView(trackerInfo: trackerInfo),
-              title: detailTitle,
-            );
-          },
-        );
-      },
-      leading: icon,
-      title: Text(
-        trackerInfo.desc,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.textTheme.bodyLarge,
-      ),
-      subtitle: _buildMeta(context),
-      trailing: trailing,
-    );
-  }
-}
-
-class TrackerInfoDetailView extends StatelessWidget {
-  final TrackerInfo trackerInfo;
-
-  const TrackerInfoDetailView({super.key, required this.trackerInfo});
-
-  String _getRuleText() {
-    final rule = trackerInfo.rule;
-    final rulePayload = trackerInfo.rulePayload;
-    if (rulePayload.isNotEmpty) {
-      return '$rule($rulePayload)';
-    }
-    return rule;
-  }
-
-  String _getProcessText() {
-    final process = trackerInfo.metadata.process;
-    final uid = trackerInfo.metadata.uid;
-    if (uid != 0) {
-      return '$process($uid)';
-    }
-    return process;
-  }
-
-  String _getEndpointText(String ip, String port) {
-    if (ip.isEmpty) {
-      return '';
-    }
-    if (port.isNotEmpty) {
-      return '$ip:$port';
-    }
-    return ip;
-  }
-
-  Widget _buildChains(BuildContext context) {
-    return DecorationListItem(
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 20,
-        children: [
-          Text(context.appLocalizations.proxyChains),
-          Flexible(
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              alignment: WrapAlignment.end,
-              children: [
-                for (final chain in trackerInfo.chains) MetaChip(label: chain),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _buildRows(List<(String, String)> entries) {
-    return [
-      for (final (title, value) in entries)
-        if (value.isNotEmpty) _DetailRow(title: title, value: value),
-    ];
-  }
 
   @override
   Widget build(BuildContext context) {
-    final appLocalizations = context.appLocalizations;
+    final selection = TrackerSelection.maybeOf(context);
+    if (selection == null) {
+      return _buildRow(context, selected: false);
+    }
+    return TrackerSelected(
+      id: trackerInfo.id,
+      builder: (context, selected) => _buildRow(context, selected: selected),
+    );
+  }
+
+  Widget _buildRow(BuildContext context, {required bool selected}) {
+    final colorScheme = context.colorScheme;
     final metadata = trackerInfo.metadata;
-    return ListView(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 16,
-      ).copyWith(bottom: 20, top: context.sheetTopPadding),
-      children: [
-        generateSectionV3(
-          title: appLocalizations.basicInfo,
-          items: _buildRows([
-            (appLocalizations.creationTime, trackerInfo.start.showFull),
-            (appLocalizations.networkType, metadata.network),
-            (appLocalizations.process, _getProcessText()),
-            (appLocalizations.rule, _getRuleText()),
-            (appLocalizations.upload, trackerInfo.upload.traffic.show),
-            (appLocalizations.download, trackerInfo.download.traffic.show),
-          ]),
-        ),
-        generateSectionV3(
-          title: appLocalizations.address,
-          items: _buildRows([
-            (appLocalizations.host, metadata.host),
-            (
-              appLocalizations.source,
-              _getEndpointText(metadata.sourceIP, metadata.sourcePort),
-            ),
-            (
-              appLocalizations.destination,
-              _getEndpointText(
+    final secondary = colorScheme.onSurfaceVariant;
+    final failure = trackerInfo.failure;
+    final row = DecorationListItem(
+      isSelected: selected,
+      leading: TrackerAppWell(trackerInfo: trackerInfo, size: 40),
+      title: Text(
+        metadata.host.isNotEmpty
+            ? metadata.host
+            : trackerEndpointText(
                 metadata.destinationIP,
                 metadata.destinationPort,
               ),
-            ),
-            (
-              appLocalizations.destinationGeoIP,
-              metadata.destinationGeoIP.join(' '),
-            ),
-            (appLocalizations.destinationIPASN, metadata.destinationIPASN),
-            (appLocalizations.remoteDestination, metadata.remoteDestination),
-          ]),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTextStyle.subheadline.of(context),
+      ),
+      subtitle: DefaultTextStyle.merge(
+        style: AppTextStyle.caption1
+            .of(context)
+            .toTabular
+            .copyWith(color: secondary),
+        child: failure != null
+            ? RecordLabelLine(
+                labels: trackerLabels(context, trackerInfo),
+                underTitle: true,
+              )
+            : TrackerLifetime(
+                trackerInfo: trackerInfo,
+                builder: (lifetime) => RecordLabelLine(
+                  underTitle: true,
+                  labels: [
+                    if (trackerInfo.chains.lastOrNull case final node?
+                        when node.isNotEmpty)
+                      RecordLabel(label: node),
+                    RecordLabel(label: lifetime),
+                    ...trackerLabels(context, trackerInfo, failure: false),
+                  ],
+                ),
+              ),
+      ),
+      trailing: switch ((traffic, latest)) {
+        (final traffic?, final latest?) => ListenableBuilder(
+          listenable: traffic,
+          builder: (context, _) {
+            final trackerInfo = latest();
+            return MemoBuilder(
+              inputs: [trackerInfo],
+              builder: (_) => TrackerTraffic(trackerInfo: trackerInfo),
+            );
+          },
         ),
-        generateSectionV3(
-          title: appLocalizations.proxies,
-          items: [
-            ..._buildRows([
-              (appLocalizations.specialProxy, metadata.specialProxy),
-              (appLocalizations.specialRules, metadata.specialRules),
-              (appLocalizations.dnsMode, metadata.dnsMode?.name ?? ''),
-            ]),
-            _buildChains(context),
-          ],
-        ),
-      ],
+        _ => TrackerTraffic(trackerInfo: trackerInfo),
+      },
+      onPressed: () =>
+          openTrackerInfo(context, latest?.call() ?? trackerInfo, detailTitle),
+    );
+    return ContextMenuRegion(
+      menuBuilder: (context) => trackerInfoMenuItems(
+        context,
+        latest?.call() ?? trackerInfo,
+        onClose: onClose,
+      ),
+      child: selected ? RecordSelectedRow(child: row) : row,
     );
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  final String title;
-  final String value;
+class TrackerTraffic extends StatelessWidget {
+  final TrackerInfo trackerInfo;
 
-  const _DetailRow({required this.title, required this.value});
-
-  Future<void> _copy(BuildContext context) async {
-    await Clipboard.setData(ClipboardData(text: value));
-    if (!context.mounted) return;
-    context.showNotifier(context.appLocalizations.copySuccess);
-  }
+  const TrackerTraffic({super.key, required this.trackerInfo});
 
   @override
   Widget build(BuildContext context) {
-    return DecorationListItem(
-      onPressed: () => _copy(context),
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 20,
-        children: [
-          Text(title),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: context.textTheme.bodyMedium?.copyWith(
-                color: context.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
+    final colorScheme = context.colorScheme;
+    final secondary = colorScheme.onSurfaceVariant;
+    final total = (trackerInfo.upload + trackerInfo.download).traffic.show;
+    final active = trackerInfo.isActive;
+    return PlainTextLines(spacing: 2, [
+      (
+        text: active ? trackerSpeedText(trackerInfo) : total,
+        style: AppTextStyle.footnote
+            .of(context, emphasized: active)
+            .toTabular
+            .copyWith(color: active ? colorScheme.onSurface : secondary),
       ),
-    );
+      if (active)
+        (
+          text: total,
+          style: AppTextStyle.caption2
+              .of(context)
+              .toTabular
+              .copyWith(color: secondary),
+        ),
+    ]);
   }
 }

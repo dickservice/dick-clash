@@ -30,6 +30,12 @@ abstract mixin class CoreEventListener {
 
   void onRequest(TrackerInfo connection) {}
 
+  void onRequestTraffic(Map<String, RequestTraffic> traffic) {}
+
+  void onRequestsClosed(Set<String> ids) {}
+
+  void onDns(DnsQuery dnsQuery) {}
+
   void onLoaded(String providerName) {}
 
   void onCrash(String message) {}
@@ -40,6 +46,10 @@ abstract mixin class CoreEventListener {
     bool skipped,
     String? error,
   ) {}
+
+  void onRouteChanged(RouteSnapshot snapshot) {}
+
+  void onDialerLoop(String proxyName) {}
 }
 
 class CoreEventManager {
@@ -62,6 +72,26 @@ class CoreEventManager {
             case CoreEventType.request:
               listener.onRequest(TrackerInfo.fromJson(event.data));
               break;
+            case CoreEventType.requestTraffic:
+              final items = (event.data as List).cast<Map>();
+              listener.onRequestTraffic({
+                for (final item in items)
+                  item['id'] as String: (
+                    upload: (item['upload'] as num).toInt(),
+                    download: (item['download'] as num).toInt(),
+                  ),
+              });
+              final closed = {
+                for (final item in items)
+                  if (item['closed'] == true) item['id'] as String,
+              };
+              if (closed.isNotEmpty) {
+                listener.onRequestsClosed(closed);
+              }
+              break;
+            case CoreEventType.dns:
+              listener.onDns(DnsQuery.fromJson(event.data));
+              break;
             case CoreEventType.loaded:
               listener.onLoaded(event.data);
               break;
@@ -76,6 +106,14 @@ class CoreEventManager {
                 data['skipped'] as bool? ?? false,
                 data['error'] as String?,
               );
+              break;
+            case CoreEventType.routeChanged:
+              listener.onRouteChanged(
+                RouteSnapshot.fromJson(Map<String, Object?>.from(event.data)),
+              );
+              break;
+            case CoreEventType.dialerLoop:
+              listener.onDialerLoop(event.data as String);
               break;
           }
         } catch (error) {

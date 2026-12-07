@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"encoding/json"
@@ -42,7 +42,7 @@ func marshalTypedResponse(response MethodResponse) (data []byte) {
 			data = typedMarshalFailure(response.ID)
 		}
 	}()
-	data, err := response.JSON()
+	data, err := json.Marshal(response)
 	if err != nil {
 		return typedMarshalFailure(response.ID)
 	}
@@ -65,10 +65,10 @@ func typedMarshalFailure(id string) []byte {
 type legacyDispatchEndpoint struct {
 	codec     LegacyWireCodec
 	authorize func(MethodCall) error
-	dispatch  methodHandler
+	dispatch  legacyMethodHandler
 }
 
-func newLegacyDispatchEndpoint(codec LegacyWireCodec, authorize func(MethodCall) error, dispatch methodHandler) (*legacyDispatchEndpoint, error) {
+func newLegacyDispatchEndpoint(codec LegacyWireCodec, authorize func(MethodCall) error, dispatch legacyMethodHandler) (*legacyDispatchEndpoint, error) {
 	if codec.Mode != LegacyActionV1 || authorize == nil || dispatch == nil {
 		return nil, errors.New("explicit legacy mode, authorization and dispatcher required")
 	}
@@ -106,7 +106,7 @@ func (e *legacyDispatchEndpoint) Invoke(payload []byte, sink func([]byte) error,
 		return request
 	}
 	call := invocation.Call()
-	safeGo(response, func() {
+	safeGoResponse(response, func() {
 		// Authorization sees a separate arguments copy and cannot rewrite the
 		// dispatchable call (or correlation) while checking it.
 		if err := e.authorize(invocation.Call()); err != nil {
@@ -120,3 +120,38 @@ func (e *legacyDispatchEndpoint) Invoke(payload []byte, sink func([]byte) error,
 	})
 	return request
 }
+
+type legacyMethodHandler func(*MethodCall, MethodResponse)
+
+func (r MethodResponse) JSON() ([]byte, error) { return json.Marshal(r) }
+func newMethodResponse(id string, _ any) MethodResponse {
+	return newPlatformResponse(id)
+}
+func (r MethodResponse) complete(result any, methodError *MethodError) {
+	c := r.completion
+	if c == nil {
+		c = newPlatformResponse(r.ID).completion
+	}
+	c.finish(func() []byte {
+		if r.encode != nil {
+			return r.encode(result, methodError)
+		}
+		r.Result, r.Error = result, methodError
+		return marshalTypedResponse(r)
+	})
+}
+func (r MethodResponse) success(result any) { r.complete(result, nil) }
+func (r MethodResponse) failure(code, message string, details any) {
+	r.complete(nil, &MethodError{Code: code, Message: message, Details: details})
+}
+func safeGoResponse(r MethodResponse, run func()) {
+	go func() {
+		defer func() {
+			if recover() != nil {
+				r.failure("internal_error", "internal core error", nil)
+			}
+		}()
+		run()
+	}()
+}
+func safeGoDetached(name string, run func()) { safeGo(name, run) }

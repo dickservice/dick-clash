@@ -1,9 +1,15 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
+
 import '_common.dart';
+
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
+
 import 'payment_webview.dart';
 
 class DickServiceOrdersPage extends StatefulWidget {
@@ -65,23 +71,23 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
   Widget build(BuildContext context) => DickServiceScaffold(
     title: '我的订单',
     actions: [
-      IconButton(
+      IconButtonData(
         onPressed: _refresh,
         tooltip: '刷新订单',
-        icon: const Icon(Icons.refresh),
+        glyph: AppGlyphs.refresh,
       ),
     ],
-    body: RefreshIndicator(
+    body: DickServiceRefresh(
       onRefresh: _refresh,
       child: FutureBuilder<List<DickServiceUserOrder>>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: ActivityIndicator());
           }
           if (snapshot.hasError) {
             return DickServiceStateView(
-              icon: Icons.receipt_long_outlined,
+              icon: AppGlyphs.logs,
               title: '订单加载失败',
               iconSize: 56,
               useLargeTitle: true,
@@ -92,18 +98,18 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
           }
           if (snapshot.data!.isEmpty) {
             return DickServiceEmptyView(
-              icon: Icons.receipt_long_outlined,
+              icon: AppGlyphs.logs,
               title: '暂无订单',
               onAction: _refresh,
               actionLabel: '刷新',
             );
           }
           final orders = snapshot.data!;
-          return ListView.separated(
+          return PrismListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             itemCount: orders.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            gap: 12,
             itemBuilder: (_, index) {
               final order = orders[index];
               return _OrderCard(
@@ -147,8 +153,9 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
+        showDickServiceMessage(
+          context,
+          '$error'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -158,11 +165,10 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
 
   Future<void> _cancel(DickServiceUserOrder order) async {
     if (_cancelling) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFloatingDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('取消订单'),
-        content: Text('确定取消订单 ${order.tradeNo}？'),
+      child: AlertDialog(
+        title: '取消订单',
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -173,6 +179,8 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
             child: const Text('确定'),
           ),
         ],
+
+        child: Text('确定取消订单 ${order.tradeNo}？'),
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -180,15 +188,14 @@ class _DickServiceOrdersPageState extends State<DickServiceOrdersPage> {
     try {
       await _api.cancelOrder(await _token(), order.tradeNo);
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('订单已取消')));
+        showDickServiceMessage(context, '订单已取消');
         await _reload();
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('$error'.replaceFirst('Exception: ', ''))),
+        showDickServiceMessage(
+          context,
+          '$error'.replaceFirst('Exception: ', ''),
         );
       }
     } finally {
@@ -222,12 +229,12 @@ class _OrderCard extends StatelessWidget {
             Container(
               width: 44,
               height: 44,
-              decoration: BoxDecoration(
+              decoration: ShapeDecoration(
                 color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
+                shape: AppShape.md,
               ),
-              child: Icon(
-                Icons.receipt_long_outlined,
+              child: GlyphIcon(
+                AppGlyphs.logs,
                 color: Theme.of(context).colorScheme.onPrimaryContainer,
               ),
             ),
@@ -235,16 +242,10 @@ class _OrderCard extends StatelessWidget {
             Expanded(
               child: Text(
                 order.planName,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+                style: AppTextStyle.headline.of(context, emphasized: true),
               ),
             ),
-            Chip(
-              label: Text(order.statusText),
-              clipBehavior: Clip.none,
-              visualDensity: VisualDensity.compact,
-            ),
+            Chip(label: order.statusText),
           ],
         ),
         const SizedBox(height: 8),
@@ -252,22 +253,19 @@ class _OrderCard extends StatelessWidget {
           '订单号：${order.tradeNo}',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: AppTextStyle.footnote
+              .of(context)
+              .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         Wrap(
           spacing: 12,
           runSpacing: 8,
           children: [
-            _MetaText(
-              icon: Icons.payments_outlined,
-              text: order.formattedAmount,
-            ),
+            _MetaText(icon: AppGlyphs.exchanges, text: order.formattedAmount),
             if (order.period case final period? when period.isNotEmpty)
-              _MetaText(icon: Icons.calendar_month_outlined, text: period),
+              _MetaText(icon: AppGlyphs.clock, text: period),
             if (order.createdAt.isNotEmpty)
-              _MetaText(icon: Icons.schedule, text: order.createdAt),
+              _MetaText(icon: AppGlyphs.clock, text: order.createdAt),
           ],
         ),
         const SizedBox(height: 8),
@@ -281,9 +279,9 @@ class _OrderCard extends StatelessWidget {
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: ActivityIndicator(size: 18),
                         )
-                      : const Icon(Icons.close),
+                      : const GlyphIcon(AppGlyphs.close),
                   label: Text(cancelling ? '取消中...' : '取消支付'),
                 ),
               ),
@@ -296,9 +294,9 @@ class _OrderCard extends StatelessWidget {
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: ActivityIndicator(size: 18),
                         )
-                      : const Icon(Icons.payment),
+                      : const GlyphIcon(AppGlyphs.exchanges, fill: 1),
                   label: Text(paying ? '正在打开...' : '继续支付'),
                 ),
               ),
@@ -311,23 +309,23 @@ class _OrderCard extends StatelessWidget {
 
 class _MetaText extends StatelessWidget {
   const _MetaText({required this.icon, required this.text});
-  final IconData icon;
+  final Glyph icon;
   final String text;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
-      Icon(icon),
+      GlyphIcon(icon),
       const SizedBox(width: 4),
       Flexible(
         child: Text(
           text,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
+          style: AppTextStyle.footnote
+              .of(context)
+              .copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
       ),
     ],

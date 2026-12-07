@@ -1,15 +1,23 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:fl_clash/common/dick_service_api.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
+import 'package:fl_clash/features/form/form_row.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/pages/dick_service/shop.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/pages/dick_service/_common.dart';
+import 'package:flutter/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:prism_ui/icons/icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_app.dart';
 
 const _guidance = '首次购买需要登录官网账号；登录成功后会保存授权，后续购买不再弹账号密码。';
 
@@ -97,17 +105,20 @@ class _OfflineApi extends DickServiceApi {
   }
 }
 
-Finder _field(String label) => find.byWidgetPredicate(
-  (widget) => widget is TextField && widget.decoration?.labelText == label,
+Finder _field(String label) => find.descendant(
+  of: find.widgetWithText(FormRow, label),
+  matching: find.byType(TextField),
 );
 
 Finder _sheetScroll() => find.ancestor(
-  of: find.textContaining('当前选择：'),
+  of: find.textContaining('当前选择：', skipOffstage: false),
   matching: find.byType(SingleChildScrollView),
 );
 
-Finder _submit() =>
-    find.descendant(of: _sheetScroll(), matching: find.byType(FilledButton));
+Finder _submit() => find.descendant(
+  of: _sheetScroll(),
+  matching: find.byType(FilledButton, skipOffstage: false),
+);
 
 Column _sheetColumn(WidgetTester tester) =>
     tester.widget<SingleChildScrollView>(_sheetScroll()).child! as Column;
@@ -131,22 +142,20 @@ Future<void> _open(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(tester.view.resetViewInsets);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff256b52))
-            .copyWith(
-              primary: const Color(0xff12653f),
-              error: const Color(0xffae1724),
-              onSurfaceVariant: const Color(0xff594465),
-              outline: const Color(0xff95821f),
-            ),
-        textTheme: const TextTheme(
-          titleLarge: TextStyle(fontSize: 29, letterSpacing: 1.4, height: 1.2),
-          titleSmall: TextStyle(fontSize: 17, letterSpacing: 1.1, height: 1.3),
-          bodySmall: TextStyle(fontSize: 11, letterSpacing: 0.5, height: 1.4),
+    ProviderScope(
+      child: HostApp(
+        builder: (context, child) => wrapAppScopes(context, child!),
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff256b52))
+              .copyWith(
+                primary: const Color(0xff12653f),
+                error: const Color(0xffae1724),
+                onSurfaceVariant: const Color(0xff594465),
+                outline: const Color(0xff95821f),
+              ),
         ),
+        home: DickServiceShopPage(api: api),
       ),
-      home: DickServiceShopPage(api: api),
     ),
   );
   await _drain(tester);
@@ -184,17 +193,15 @@ void _expectBusy(
   }
   expect(
     tester
-        .widget<DropdownButtonFormField<DickServicePriceOption>>(
-          find.byType(DropdownButtonFormField<DickServicePriceOption>),
+        .widget<DickServicePicker<DickServicePriceOption>>(
+          find.byType(DickServicePicker<DickServicePriceOption>),
         )
         .onChanged,
     busy ? isNull : isNotNull,
   );
   expect(
     tester
-        .widget<DropdownButtonFormField<int>>(
-          find.byType(DropdownButtonFormField<int>),
-        )
+        .widget<DickServicePicker<int>>(find.byType(DickServicePicker<int>))
         .onChanged,
     busy ? isNull : isNotNull,
   );
@@ -211,16 +218,16 @@ void _expectBusy(
   );
   final spinner = find.descendant(
     of: _submit(),
-    matching: find.byType(CircularProgressIndicator),
+    matching: find.byType(ActivityIndicator),
   );
-  final cart = find.descendant(
+  final submitGlyph = find.descendant(
     of: _submit(),
-    matching: find.byIcon(Icons.shopping_cart_checkout),
+    matching: findGlyph(AppGlyphs.exchanges),
   );
   expect(spinner, busy ? findsOneWidget : findsNothing);
-  expect(cart, busy ? findsNothing : findsOneWidget);
+  expect(submitGlyph, busy ? findsNothing : findsOneWidget);
   if (busy) {
-    expect(tester.widget<CircularProgressIndicator>(spinner).strokeWidth, 2);
+    expect(tester.widget<ActivityIndicator>(spinner).size, 18);
     final box = tester
         .element(spinner)
         .findAncestorWidgetOfExactType<SizedBox>()!;
@@ -397,20 +404,22 @@ void main() {
       final theme = Theme.of(tester.element(summaryFinder));
       expect(
         heading.style,
-        theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+        AppTextStyle.title2.of(
+          tester.element(find.byType(Scaffold).last),
+          emphasized: true,
+        ),
       );
       expect(
         summary.style,
-        theme.textTheme.titleSmall?.copyWith(
-          color: theme.colorScheme.primary,
-          fontWeight: FontWeight.w800,
-        ),
+        AppTextStyle.subheadline
+            .of(tester.element(find.byType(Scaffold).last), emphasized: true)
+            .copyWith(color: theme.colorScheme.primary),
       );
       expect(
         tester.widget<Text>(find.text(_guidance)).style,
-        theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
+        AppTextStyle.footnote
+            .of(tester.element(find.byType(Scaffold).last))
+            .copyWith(color: theme.colorScheme.onSurfaceVariant),
       );
       expect(column.mainAxisSize, MainAxisSize.min);
       expect(column.crossAxisAlignment, CrossAxisAlignment.stretch);
@@ -421,7 +430,9 @@ void main() {
       final padding = tester
           .element(_sheetScroll())
           .findAncestorWidgetOfExactType<Padding>()!;
-      expect(padding.padding, EdgeInsets.fromLTRB(20, 0, 20, bottomInset + 20));
+      // FormSheetRoute applies the keyboard inset outside the sheet and
+      // removes it from the sheet's MediaQuery.
+      expect(padding.padding, const EdgeInsets.fromLTRB(20, 0, 20, 20));
       expect(
         tester.getSize(find.byWidget(heading)).width,
         tester.getSize(_sheetScroll()).width,
@@ -446,22 +457,24 @@ void main() {
     (tester) async {
       await _open(tester, api);
       final periodFinder = find.byType(
-        DropdownButtonFormField<DickServicePriceOption>,
+        DickServicePicker<DickServicePriceOption>,
       );
-      final period = tester.widget<DropdownButton<DickServicePriceOption>>(
-        find.descendant(
-          of: periodFinder,
-          matching: find.byType(DropdownButton<DickServicePriceOption>),
-        ),
+      final period = tester.widget<DickServicePicker<DickServicePriceOption>>(
+        periodFinder,
       );
-      expect(period.items!.map((item) => (item.child as Text).data).toList(), [
+      expect(period.items.map((item) => item.child.data).toList(), [
         '月付 ¥10',
         '季付 ¥25',
       ]);
-      await tester.tap(periodFinder);
+      await tester.tap(find.widgetWithText(OutlinedButton, '月付 ¥10'));
       await tester.pumpAndSettle();
+      expect(find.byType(PopupMenu), findsOneWidget);
       expect(find.text('季付 · ¥25'), findsNothing);
-      await tester.tap(find.text('季付 ¥25').last);
+      final quarter = find.descendant(
+        of: find.byType(PopupMenu),
+        matching: find.text('季付 ¥25'),
+      );
+      await tester.tap(quarter);
       await tester.pumpAndSettle();
       expect(find.text('当前选择：季付 · ¥25'), findsOneWidget);
       expect(find.text('当前选择：季付 ¥25'), findsNothing);
@@ -471,3 +484,7 @@ void main() {
     },
   );
 }
+
+Finder findGlyph(Glyph glyph) => find.byWidgetPredicate(
+  (widget) => widget is GlyphIcon && widget.glyph == glyph,
+);

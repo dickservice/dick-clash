@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"context"
@@ -33,7 +33,7 @@ func TestSetupSemanticsDecodedTestURL(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setTestURL(custom)
-			params := defaultSetupParams()
+			params := &legacySetupParams{TestURL: defaultTestURL}
 			if err := json.Unmarshal([]byte(tc.payload), params); err != nil {
 				t.Fatal(err)
 			}

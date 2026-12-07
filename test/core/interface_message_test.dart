@@ -1,6 +1,7 @@
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/core/method.dart';
+import 'package:fl_clash/core/spill.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:test/test.dart';
@@ -10,14 +11,18 @@ class _SilentCore extends CoreHandlerInterface {
   final argumentsSeen = <Object?>[];
 
   @override
-  Future<T?> invokeMethod<T>({
+  Future<Object?> invokeMethod({
     required CoreMethod method,
     Object? arguments,
     Duration? timeout,
+    CoreResultModel? model,
   }) async {
     invoked.add(method);
     argumentsSeen.add(arguments);
-    return null;
+    throw const CoreMethodException(
+      code: 'no_response',
+      message: 'Core did not answer',
+    );
   }
 
   @override
@@ -38,19 +43,23 @@ const _unused = CoreLifecycleResult(
   outcome: CoreLifecycleOutcome.applied,
 );
 
-const _setupParams = SetupParams(selectedMap: {}, testUrl: 'http://x.com');
+const _setupParams = SetupParams(
+  selectedMap: {},
+  options: CoreOptions(testUrl: 'http://x.com'),
+);
 
 const _updateParams = UpdateParams(
   tun: Tun(),
   mixedPort: 7890,
   allowLan: true,
-  findProcessMode: FindProcessMode.off,
+  findProcessMode: FindProcessMode.strict,
   mode: Mode.rule,
   logLevel: LogLevel.info,
   ipv6: false,
   tcpConcurrent: false,
   externalController: ExternalControllerStatus.close,
   unifiedDelay: false,
+  options: CoreOptions(testUrl: 'http://x.com'),
 );
 
 void main() {
@@ -58,7 +67,7 @@ void main() {
 
   setUp(() => core = _SilentCore());
 
-  final cases = <String, Future<String> Function()>{
+  final cases = <String, Future<Object?> Function()>{
     'setupConfig': () => core.setupConfig(_setupParams),
     'updateConfig': () => core.updateConfig(_updateParams),
     'validateConfig': () => core.validateConfig('/tmp/config.yaml'),
@@ -89,61 +98,77 @@ void main() {
     });
   });
 
-  test('an answered call still returns the core message verbatim', () async {
+  test('validation issues remain query results', () async {
     final core = _AnsweringCore('nameserver is empty');
-    expect(await core.setupConfig(_setupParams), 'nameserver is empty');
     expect(
       await core.validateConfig('/tmp/config.yaml'),
       'nameserver is empty',
     );
   });
 
-  test(
-    'geo type-only and opt-in named arguments retain their shapes',
-    () async {
-      final core = _AnsweringCore('');
-      await core.updateGeoData('MMDB');
-      expect(core.argumentsSeen.single, 'MMDB');
-      await core.updateGeoData('GEOIP', name: 'custom.dat');
-      expect(core.argumentsSeen.last, {
-        'geo-type': 'GEOIP',
-        'geo-name': 'custom.dat',
-      });
-    },
-  );
-
-  test('geo completion error strings are returned verbatim', () async {
-    final core = _AnsweringCore('download failed');
-    expect(await core.updateGeoData('MMDB'), 'download failed');
+  test('geo updates use the versioned method argument contract', () async {
+    final core = _AnsweringCore(null);
+    await core.updateGeoData('MMDB');
+    expect(core.invoked, [CoreMethod.geoUpdate]);
+    expect(core.argumentsSeen.single, {'type': 'MMDB'});
   });
 
-  test('an empty answer still reads as success', () async {
-    final core = _AnsweringCore('');
-    expect(await core.setupConfig(_setupParams), isEmpty);
+  test('single speed uses the native dispatch wire contract', () async {
+    final core = _AnsweringCore({'name': 'P', 'value': 1234});
+    expect(await core.getDownloadSpeed('https://speed.test', 'P'), 1234);
+    expect(core.invoked.single.wireName, 'asyncTestDownloadSpeed');
+    expect(core.argumentsSeen.single, {
+      'proxy-name': 'P',
+      'test-url': 'https://speed.test',
+      'timeout': 30000,
+    });
   });
 
-  test('calls that legitimately degrade are left alone', () async {
-    expect(await core.isInit, isFalse);
-    expect(await core.forceGc(), isFalse);
-    expect(await core.getMemory(), 0);
-    expect(await core.getExternalProviders(), isEmpty);
-    expect(await core.getExternalProvider('p'), isNull);
+  test('batch speed preserves request identity and clamps workers', () async {
+    final core = _AnsweringCore([
+      {'name': 'P', 'value': 1234, 'request-id': 'batch'},
+      {'name': 'Q', 'value': -1, 'request-id': 'batch'},
+    ]);
+    expect(
+      await core.getDownloadSpeedBatch(
+        url: 'https://speed.test',
+        proxyNames: ['P', 'Q'],
+        concurrency: 99,
+        requestId: 'batch',
+      ),
+      {'P': 1234, 'Q': -1},
+    );
+    expect(core.invoked.single.wireName, 'asyncTestDownloadSpeedBatch');
+    expect(core.argumentsSeen.single, {
+      'proxy-names': ['P', 'Q'],
+      'test-url': 'https://speed.test',
+      'timeout': 30000,
+      'concurrency': 16,
+      'request-id': 'batch',
+    });
+  });
+
+  test('void setup accepts an acknowledged empty result', () async {
+    final core = _AnsweringCore(null);
+    await core.setupConfig(_setupParams);
+    expect(core.invoked, [CoreMethod.configSetup]);
   });
 }
 
 class _AnsweringCore extends _SilentCore {
-  _AnsweringCore(this.message);
+  _AnsweringCore(this.result);
 
-  final String message;
+  final Object? result;
 
   @override
-  Future<T?> invokeMethod<T>({
+  Future<Object?> invokeMethod({
     required CoreMethod method,
     Object? arguments,
     Duration? timeout,
+    CoreResultModel? model,
   }) async {
     invoked.add(method);
     argumentsSeen.add(arguments);
-    return message as T;
+    return result;
   }
 }

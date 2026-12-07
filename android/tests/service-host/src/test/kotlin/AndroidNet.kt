@@ -11,6 +11,7 @@ open class VpnService {
     val packageName = "host.test"
     open fun onDestroy() {}
     open fun onLowMemory() {}
+    open fun onTrimMemory(level: Int) {}
     open fun onBind(intent: Intent): IBinder? = null
     open fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = 0
     open fun onRevoke() {}

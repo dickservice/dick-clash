@@ -4,6 +4,8 @@ import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/desktop/model.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/core/method.dart';
+import 'package:fl_clash/core/spill.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _PendingLogCore extends CoreHandlerInterface {
@@ -11,14 +13,15 @@ class _PendingLogCore extends CoreHandlerInterface {
   final calls = <CoreMethod>[];
 
   @override
-  Future<T?> invokeMethod<T>({
+  Future<Object?> invokeMethod({
     required CoreMethod method,
     Object? arguments,
     Duration? timeout,
+    CoreResultModel? model,
   }) async {
     calls.add(method);
     expect(arguments, isNull);
-    return await reply.future as T?;
+    return reply.future;
   }
 
   @override
@@ -34,7 +37,7 @@ class _PendingLogCore extends CoreHandlerInterface {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  for (final method in [CoreMethod.startLog, CoreMethod.stopLog]) {
+  for (final method in [CoreMethod.logStart, CoreMethod.logStop]) {
     for (final throughController in [false, true]) {
       final label =
           '${method.name} '
@@ -42,12 +45,12 @@ void main() {
       Future<void> invoke(_PendingLogCore core) async {
         if (throughController) {
           final controller = CoreController.scoped(core);
-          if (method == CoreMethod.startLog) {
+          if (method == CoreMethod.logStart) {
             await controller.startLog();
           } else {
             await controller.stopLog();
           }
-        } else if (method == CoreMethod.startLog) {
+        } else if (method == CoreMethod.logStart) {
           await core.startLog();
         } else {
           await core.stopLog();
@@ -66,26 +69,30 @@ void main() {
         expect(completed, isTrue);
       });
 
-      test('$label propagates typed IPC errors to its caller', () async {
+      test('$label logs typed IPC errors without surfacing them', () async {
         final core = _PendingLogCore();
+        final messages = <String>[];
+        final previousDebugPrint = debugPrint;
+        debugPrint = (String? message, {int? wrapWidth}) {
+          if (message != null) messages.add(message);
+        };
+        addTearDown(() => debugPrint = previousDebugPrint);
         final pending = invoke(core);
-        final assertion = expectLater(
-          pending,
-          throwsA(
-            isA<CoreMethodException>().having(
-              (error) => error.code,
-              'code',
-              'internal_error',
-            ),
-          ),
-        );
         core.reply.completeError(
           const CoreMethodException(
             code: 'internal_error',
             message: 'logging failed',
           ),
         );
-        await assertion;
+        await pending;
+        expect(core.calls, [method]);
+        expect(
+          messages,
+          contains(
+            '[APP] ${method.wireName} failed: '
+            'CoreMethodException(internal_error, logging failed, null)',
+          ),
+        );
       });
 
       test('$label tolerates an unanswered bounded call', () async {

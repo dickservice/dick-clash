@@ -1,5 +1,11 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart';
+import 'package:prism_ui/icons/icons.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:fl_clash/common/common.dart';
+
+import '_common.dart';
 
 class DickServiceGiftCardPage extends StatefulWidget {
   const DickServiceGiftCardPage({super.key});
@@ -41,7 +47,7 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
       }
       final result = await _api.redeemGiftCard(token, code);
       if (mounted) {
-        context.showSnackBar(result.summary);
+        showDickServiceMessage(context, result.summary);
         Navigator.of(context).pop(true);
       }
     } catch (error) {
@@ -69,16 +75,16 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
           children: [
             Text(
               '兑换码兑换',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+              style: AppTextStyle.title2.of(context, emphasized: true),
             ),
             const SizedBox(height: 8),
             Text(
               '输入官网兑换码，兑换成功后会刷新当前套餐与流量信息。',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+              style: AppTextStyle.body
+                  .of(context)
+                  .copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
             ),
             const SizedBox(height: 16),
             TextField(
@@ -87,8 +93,8 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
               textCapitalization: TextCapitalization.characters,
               onSubmitted: (_) => _redeem(),
               decoration: const InputDecoration(
-                labelText: '兑换码',
-                prefixIcon: Icon(Icons.card_giftcard_outlined),
+                hintText: '兑换码',
+                prefixIcon: GlyphIcon(AppGlyphs.sparkle),
               ),
             ),
             if (_result != null) ...[
@@ -105,9 +111,9 @@ class _DickServiceGiftCardPageState extends State<DickServiceGiftCardPage> {
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: ActivityIndicator(size: 18),
                     )
-                  : const Icon(Icons.done),
+                  : const GlyphIcon(AppGlyphs.check, fill: 1),
               label: Text(_busy ? '正在兑换...' : '立即兑换'),
             ),
           ],

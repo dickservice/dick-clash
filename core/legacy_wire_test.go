@@ -1,4 +1,4 @@
-package main
+package core
 
 import (
 	"bytes"
@@ -357,7 +357,7 @@ func TestLegacyWireInvocationOwnsRequestAndCallBuffers(t *testing.T) {
 			for i := range first.Arguments {
 				first.Arguments[i] = 'Y'
 			}
-			first.ID, first.Method = "changed", getTrafficMethod
+			first.ID, first.Method = "changed", CoreMethod("getTraffic")
 			if second.ID != "owned" || string(second.Method) != test.method || string(second.Arguments) != test.arguments {
 				t.Fatalf("request/Call mutation changed independent call: %+v", second)
 			}
@@ -393,7 +393,7 @@ func TestLegacyWireUpdateDNSRequiresExplicitCapability(t *testing.T) {
 		t.Fatalf("explicitly enabled updateDns rejected: %+v", rejection)
 	}
 	call := invocation.Call()
-	if call.ID != "dns" || call.Method != updateDnsMethod || string(call.Arguments) != `"example.test"` {
+	if call.ID != "dns" || call.Method != CoreMethod("updateDns") || string(call.Arguments) != `"example.test"` {
 		t.Fatalf("unexpected explicitly enabled invocation: %+v", call)
 	}
 }
@@ -566,12 +566,12 @@ func TestLegacyWireStrictPresenceAndCustomScalars(t *testing.T) {
 
 func TestLegacyWireUnicodeAndPrecision(t *testing.T) {
 	text := "配置🦞\nname: \"日本\"\n\\path"
-	nested, _ := json.Marshal(SideLoadParams{ProviderName: "供应商🦞", Data: text})
+	nested, _ := json.Marshal(legacySideLoadParams{ProviderName: "供应商🦞", Data: text})
 	v, r := legacyTestDecode(t, "sideLoadExternalProvider", string(nested))
 	if r != nil {
 		t.Fatal(r)
 	}
-	var p SideLoadParams
+	var p legacySideLoadParams
 	if err := v.Call().decodeArguments(&p); err != nil || p.Data != text || p.ProviderName != "供应商🦞" {
 		t.Fatalf("provider text changed: %+v %v", p, err)
 	}
@@ -850,7 +850,7 @@ func TestLegacyWireCustomMarshalerFailureRecovery(t *testing.T) {
 }
 
 func TestLegacyWireTypedRemainsUnchanged(t *testing.T) {
-	call := MethodCall{ID: "t", Method: getTrafficMethod, Arguments: json.RawMessage(`false`)}
+	call := MethodCall{ID: "t", Method: CoreMethod("getTraffic"), Arguments: json.RawMessage(`false`)}
 	b, err := json.Marshal(call)
 	if err != nil {
 		t.Fatal(err)
