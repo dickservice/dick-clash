@@ -14,15 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: windows
-            arch: amd64
-            os: windows-2022
-          - platform: macos
-            arch: amd64
-            os: macos-15-intel
           - platform: macos
             arch: arm64
-            os: macos-latest
+            os: macos-15-arm64
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +37,7 @@ jobs:
       - name: Select Xcode
         if: matrix.platform == 'macos'
         run: |
-          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app
+          sudo xcode-select -s /Applications/Xcode_26.3.app || sudo xcode-select -s /Applications/Xcode_26.2.app || sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
       - name: Set release version
         shell: bash
