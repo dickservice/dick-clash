@@ -415,7 +415,7 @@ void main() {
       expect(chip.onDeleted, isNull);
     }
     final alert = _cardColumn(tester, '账号提醒');
-    expect(alert.children, hasLength(7));
+    expect(alert.children, hasLength(5));
     final alertHeading = (alert.children[0] as Row).children.last as Text;
     expect(
       alertHeading.style,
@@ -424,11 +424,10 @@ void main() {
           .copyWith(color: theme.colorScheme.onTertiaryContainer),
     );
     expect((alert.children[1] as SizedBox).height, 10);
-    expect((alert.children[2] as Text).data, startsWith('套餐即将到期：剩余 2 天'));
-    expect((alert.children[3] as SizedBox).height, 10);
-    expect((alert.children[4] as Text).data, startsWith('流量剩余不足 10%：剩余 50B'));
-    expect((alert.children[5] as SizedBox).height, 12);
-    final reset = alert.children[6] as Align;
+    expect(find.textContaining('套餐即将到期：'), findsNothing);
+    expect((alert.children[2] as Text).data, startsWith('流量剩余不足 10%：剩余 50B'));
+    expect((alert.children[3] as SizedBox).height, 12);
+    final reset = alert.children[4] as Align;
     expect(reset.alignment, Alignment.centerRight);
     expect(find.widgetWithText(FilledButton, '重置流量'), findsOneWidget);
     final actionColumn = _cardColumn(tester, '兑换码兑换');
@@ -449,8 +448,13 @@ void main() {
     ) async {
       await _mount(tester, api);
       await _succeed(tester, api, fixture.plan);
+      if (fixture.renewal) {
+        expect(find.text('账号提醒'), findsNothing);
+        expect(find.textContaining('套餐即将到期：'), findsNothing);
+        return;
+      }
       final alert = _cardColumn(tester, '账号提醒');
-      expect(alert.children, hasLength(fixture.renewal ? 3 : 5));
+      expect(alert.children, hasLength(5));
       expect((alert.children[1] as SizedBox).height, 10);
       expect(
         find.textContaining('套餐即将到期：'),

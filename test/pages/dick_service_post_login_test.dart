@@ -914,11 +914,11 @@ void main() {
         await mount(tester, DickServiceMinePage(api: api, token: 'test'));
         expect(
           find.text('账号提醒'),
-          fixture.renewal || fixture.traffic ? findsOneWidget : findsNothing,
+          fixture.traffic ? findsOneWidget : findsNothing,
         );
         expect(
           find.textContaining('套餐即将到期：'),
-          fixture.renewal ? findsOneWidget : findsNothing,
+          findsNothing,
         );
         expect(
           find.textContaining('流量剩余不足 10%：'),

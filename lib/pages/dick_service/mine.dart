@@ -125,13 +125,12 @@ class _DickServiceMinePageState extends ConsumerState<DickServiceMinePage> {
               return _MineErrorView(error: snapshot.error!, onRetry: _refresh);
             }
             final subscribe = snapshot.data!;
-            final showRenewalAlert = subscribe.shouldWarnRenewal();
             final showTrafficAlert = subscribe.shouldWarnTrafficReset();
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
               children: [
                 _PlanSummaryCard(subscribe: subscribe),
-                if (showRenewalAlert || showTrafficAlert) ...[
+                if (showTrafficAlert) ...[
                   const SizedBox(height: 12),
                   _AccountAlertCard(
                     subscribe: subscribe,
@@ -497,13 +496,6 @@ class _AccountAlertCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (subscribe.shouldWarnRenewal()) ...[
-              const SizedBox(height: 10),
-              Text(
-                '套餐即将到期：${subscribe.remainingTimeText()}，请及时续费。续费仅增加时长，不增加当月流量。',
-                style: TextStyle(color: colors.onTertiaryContainer),
-              ),
-            ],
             if (subscribe.shouldWarnTrafficReset()) ...[
               const SizedBox(height: 10),
               Text(

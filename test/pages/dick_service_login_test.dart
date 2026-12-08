@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/dick_service_api.dart';
-import 'package:fl_clash/common/dick_service_expiry_cache.dart';
 import 'package:fl_clash/common/dick_service_models.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/common/preferences.dart';
@@ -46,9 +45,22 @@ class _Api extends DickServiceApi {
   }
 }
 
+class _ProfilesAction extends ProfilesAction {
+  int imports = 0;
+
+  @override
+  void build() {}
+
+  @override
+  Future<void> addDickServiceBoundProfile() async {
+    imports++;
+  }
+}
+
 void main() {
   late SharedPreferences prefs;
   late _Api api;
+  late _ProfilesAction profilesAction;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
@@ -56,6 +68,7 @@ void main() {
     prefs = await SharedPreferences.getInstance();
     preferences.sharedPreferencesCompleter = Completer()..complete(prefs);
     api = _Api();
+    profilesAction = _ProfilesAction();
   });
 
   tearDown(() => api.dio.close());
@@ -63,6 +76,7 @@ void main() {
   Future<void> mountLogin(WidgetTester tester) async {
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [profilesActionProvider.overrideWith(() => profilesAction)],
         child: TestApp(child: DickServiceLoginPage(api: api)),
       ),
     );
@@ -73,6 +87,7 @@ void main() {
   testWidgets('login fields expose the AOT autofill hints', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [profilesActionProvider.overrideWith(() => profilesAction)],
         child: TestApp(child: DickServiceLoginPage(api: api)),
       ),
     );
@@ -99,6 +114,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [profilesActionProvider.overrideWith(() => profilesAction)],
         child: TestApp(child: DickServiceLoginPage(api: api)),
       ),
     );
@@ -112,7 +128,7 @@ void main() {
     );
   });
 
-  testWidgets('no active plan persists auth but refuses profile import', (
+  testWidgets('expired plan persists auth and does not block profile import', (
     tester,
   ) async {
     await mountLogin(tester);
@@ -123,7 +139,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 30));
     });
     await tester.pumpAndSettle();
-    expect(find.text('您的套餐已到期，请先续费后再使用'), findsOneWidget);
+    expect(find.text('您的套餐已到期，请先续费后再使用'), findsNothing);
+    expect(profilesAction.imports, 1);
     expect(prefs.getString(kDickServiceAuthDataKey), 'test-token');
     expect(tester.takeException(), isNull);
   });
@@ -179,9 +196,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('bootstrap account refresh failure does not escape its future', (
-    tester,
-  ) async {
+  testWidgets('bootstrap does not fetch account status', (tester) async {
     api.subscribeError = Exception('offline');
     await prefs.setString(kDickServiceAuthDataKey, 'test-token');
     await tester.pumpWidget(
@@ -202,79 +217,12 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 30));
     });
     await tester.pump();
-    expect(api.fetching.isCompleted, isTrue);
+    expect(api.fetching.isCompleted, isFalse);
 
     await tester.pumpAndSettle();
     expect(find.byType(DickServiceLoginPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets(
-    'bootstrap combines and persists warnings then suppresses repeats',
-    (tester) async {
-      await prefs.setString(kDickServiceAuthDataKey, 'test-token');
-      final expiry = DateTime.now().add(const Duration(hours: 60));
-      final subscribe = DickServiceSubscribe.fromJson({
-        'plan_id': 1,
-        'expired_at': expiry.millisecondsSinceEpoch ~/ 1000,
-        'transfer_enable': 1000,
-        'u': 900,
-        'd': 0,
-      });
-      expect(subscribe.shouldWarnRenewal(), isTrue);
-      expect(subscribe.shouldWarnTrafficReset(), isTrue);
-      api.subscribeResult = subscribe;
-      Future<void> mountBootstrap() async {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [profilesProvider.overrideWith(() => TestProfiles([]))],
-            child: HostApp(
-              builder: (context, child) => wrapAppScopes(context, child!),
-              home: DickServiceBootstrapGate(
-                api: api,
-                child: const SizedBox.shrink(),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-        await tester.pump();
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 30));
-        });
-        await tester.pumpAndSettle();
-      }
-
-      const message =
-          '套餐剩余 2 天，请及时续费。续费仅增加时长，不增加当月流量。\n\n'
-          '流量剩余不足 10%，建议重置流量。重置流量仅重置当月流量，不增加时长。';
-      await mountBootstrap();
-      expect(api.fetching.isCompleted, isTrue);
-      expect(
-        prefs.getBool(DickServiceExpiryCacheStore.kCachedHasActivePlan),
-        isTrue,
-      );
-      expect(prefs.getString('dick_service_last_account_alert'), message);
-      expect(find.text('账号状态提醒'), findsOneWidget);
-      expect(find.text(message), findsOneWidget);
-      expect(api.subscribeCalls, 1);
-      final cached = await DickServiceExpiryCacheStore(prefs).load();
-      expect(cached.cachedHasActivePlan, isTrue);
-      expect(cached.signatureValid, isTrue);
-      await tester.tap(find.text('知道了'));
-      await tester.pumpAndSettle();
-      await tester.pumpWidget(const SizedBox.shrink());
-
-      await DickServiceExpiryCacheStore(prefs).clearSubscribeCache();
-      expect(prefs.getString('dick_service_last_account_alert'), message);
-      await mountBootstrap();
-      expect(api.subscribeCalls, 2);
-      expect(find.text('账号状态提醒'), findsNothing);
-      expect(find.byType(DickServiceLoginPage), findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-    },
-  );
 }
 
 Finder findGlyph(Glyph glyph) => find.byWidgetPredicate(

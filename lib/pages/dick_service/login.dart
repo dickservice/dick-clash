@@ -60,10 +60,6 @@ class _DickServiceLoginPageState extends ConsumerState<DickServiceLoginPage> {
           isExpired: subscribe.isExpired(),
         ),
       );
-      if (subscribe.isExpired()) {
-        if (mounted) setState(() => _error = '您的套餐已到期，请先续费后再使用');
-        return;
-      }
       if (!mounted) return;
       await ref
           .read(profilesActionProvider.notifier)
