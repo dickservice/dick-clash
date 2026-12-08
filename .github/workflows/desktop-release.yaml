@@ -16,7 +16,7 @@ jobs:
         include:
           - platform: macos
             arch: arm64
-            os: macos-15-arm64
+            os: macos-15
     steps:
       - uses: actions/checkout@v4
         with:
