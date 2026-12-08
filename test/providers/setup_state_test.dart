@@ -1,3 +1,4 @@
+import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:drift/native.dart';
 import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
@@ -21,6 +22,47 @@ void main() {
   tearDown(() async {
     await testDatabase.close();
   });
+
+  for (final url in [
+    'https://example.com/sub',
+    kDickServiceBoundSubscribeUrl,
+  ]) {
+    for (final scriptId in <int?>[null, -10086, 5]) {
+      testWidgets('subscription $url runs only its selected script $scriptId', (
+        tester,
+      ) async {
+        final profile = Profile.normal(
+          url: url,
+        ).copyWith(id: 1, scriptId: scriptId);
+        final userScript = Script(
+          id: 5,
+          label: 'User script',
+          lastUpdateTime: DateTime(2026),
+        );
+        await testDatabase.scripts.put(userScript.toCompanion());
+        final container = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+          ],
+        );
+        addTearDown(container.dispose);
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const SizedBox.shrink(),
+          ),
+        );
+        final state = await container.read(
+          setupStateProvider(profile.id).future,
+        );
+        expect(state.script, switch (scriptId) {
+          null => isNull,
+          -10086 => Script.builtInDickService(),
+          _ => userScript,
+        });
+      });
+    }
+  }
 
   testWidgets('a custom setup disposed before its queries return resolves', (
     tester,

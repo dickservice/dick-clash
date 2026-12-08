@@ -16,30 +16,6 @@ class Navigation implements NavigationPort {
   }) {
     return [
       NavigationItem(
-        glyph: AppGlyphs.account,
-        label: PageLabel.dickServiceMine,
-        builder: (_) => const DickServiceMinePage(),
-        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
-      ),
-      NavigationItem(
-        glyph: AppGlyphs.resources,
-        label: PageLabel.dickServiceShop,
-        builder: (_) => const DickServiceShopPage(),
-        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
-      ),
-      NavigationItem(
-        glyph: AppGlyphs.profiles,
-        label: PageLabel.dickServiceOrders,
-        builder: (_) => const DickServiceOrdersPage(),
-        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
-      ),
-      NavigationItem(
-        glyph: AppGlyphs.info,
-        label: PageLabel.dickServiceTickets,
-        builder: (_) => const DickServiceTicketsPage(),
-        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
-      ),
-      NavigationItem(
         glyph: AppGlyphs.dashboard,
         label: PageLabel.dashboard,
         builder: (_) => const DashboardView(),
@@ -82,6 +58,30 @@ class Navigation implements NavigationPort {
         label: PageLabel.tools,
         builder: (_) => const ToolsView(),
         modes: [NavigationItemMode.desktop, NavigationItemMode.mobile],
+      ),
+      NavigationItem(
+        glyph: AppGlyphs.account,
+        label: PageLabel.dickServiceMine,
+        builder: (_) => const DickServiceMinePage(),
+        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
+      ),
+      NavigationItem(
+        glyph: AppGlyphs.resources,
+        label: PageLabel.dickServiceShop,
+        builder: (_) => const DickServiceShopPage(),
+        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
+      ),
+      NavigationItem(
+        glyph: AppGlyphs.profiles,
+        label: PageLabel.dickServiceOrders,
+        builder: (_) => const DickServiceOrdersPage(),
+        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
+      ),
+      NavigationItem(
+        glyph: AppGlyphs.info,
+        label: PageLabel.dickServiceTickets,
+        builder: (_) => const DickServiceTicketsPage(),
+        modes: [NavigationItemMode.desktop, NavigationItemMode.more],
       ),
     ];
   }

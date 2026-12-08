@@ -372,7 +372,7 @@ _ThemeProps _$ThemePropsFromJson(Map<String, dynamic> json) => _ThemeProps(
         _$ColorStyleEnumMap,
         _readColorStyle(json, 'colorStyle'),
       ) ??
-      ColorStyle.vivid,
+      ColorStyle.soft,
   pureBlack: json['pureBlack'] as bool? ?? false,
   sidebarBlur: json['sidebarBlur'] as bool? ?? false,
   liquidGlass:

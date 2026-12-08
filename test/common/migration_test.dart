@@ -211,7 +211,7 @@ void main() {
         final theme = config.themeProps;
         expect(theme.primaryColor, defaultPrimaryColor);
         expect(theme.primaryColors, defaultPrimaryColors);
-        expect(theme.colorStyle, ColorStyle.vivid);
+        expect(theme.colorStyle, ColorStyle.soft);
         expect(theme.themeMode, ThemeMode.dark);
         expect(theme.pureBlack, isTrue);
         expect(theme.liquidGlass, LiquidGlassMode.ultra);
@@ -396,6 +396,74 @@ void main() {
           '+.lan',
         ]);
       });
+
+      for (final (color, style) in [
+        (0xFF007AFF, ColorStyle.vivid),
+        (0xFF123456, ColorStyle.vivid),
+        (0xFF007AFF, ColorStyle.soft),
+        (null, ColorStyle.vivid),
+      ]) {
+        test(
+          'migrates only former default color and style: $color $style',
+          () async {
+            final original = defaultThemeProps.copyWith(
+              primaryColor: color,
+              colorStyle: style,
+              primaryColors: [0xFF123456, 0xFF007AFF],
+              themeMode: ThemeMode.dark,
+            );
+            final store = _FakeMigrationStore(
+              configMap: jsonDecode(jsonEncode(Config(themeProps: original))),
+              version: Migration.currentVersion,
+              upgradeVersion: 5,
+            );
+            final config = await Migration(store: store).run();
+            final changes = color == 0xFF007AFF && style == ColorStyle.vivid;
+            expect(
+              config.themeProps,
+              changes
+                  ? original.copyWith(
+                      primaryColor: defaultPrimaryColor,
+                      colorStyle: ColorStyle.soft,
+                    )
+                  : original,
+            );
+            expect(store.upgradeVersion, Migration.upgradeVersion);
+          },
+        );
+      }
+
+      test(
+        'moves the former default palette with its selected color',
+        () async {
+          final configMap = _createConfigMap()
+            ..['themeProps'] = {
+              'primaryColor': 0xFF007AFF,
+              'primaryColors': [
+                0xFF007AFF,
+                0xFFCB30E0,
+                0xFFFF2D55,
+                0xFFFF383C,
+                0xFFFF8D28,
+                0xFFFFCC00,
+                0xFF34C759,
+                0xFF8E8E93,
+              ],
+              'colorStyle': 'vivid',
+            };
+          final store = _FakeMigrationStore(
+            configMap: configMap,
+            version: Migration.currentVersion,
+            upgradeVersion: 5,
+          );
+
+          final config = await Migration(store: store).run();
+
+          expect(config.themeProps.primaryColor, defaultPrimaryColor);
+          expect(config.themeProps.primaryColors, defaultPrimaryColors);
+          expect(config.themeProps.colorStyle, ColorStyle.soft);
+        },
+      );
 
       test('a new install only records it', () async {
         final store = _FakeMigrationStore(

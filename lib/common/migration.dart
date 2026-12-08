@@ -91,7 +91,7 @@ class Migration {
 
   /// One-off setting changes for upgrades, apart from [currentVersion], which
   /// backups carry and an older app refuses when it is newer than its own.
-  static const upgradeVersion = 5;
+  static const upgradeVersion = 6;
 
   static const Map<int, Config Function(Config config)> _upgrades = {
     1: _resetThemeColors,
@@ -99,6 +99,7 @@ class Migration {
     3: _followSystemColors,
     4: _turnOffSidebarBlur,
     5: _fixFormerDefaultHosts,
+    6: _useOrangeSoftDefault,
   };
 
   Future<Config> run() async {
@@ -196,11 +197,42 @@ class Migration {
 
 Config _resetThemeColors(Config config) => config.copyWith(
   themeProps: config.themeProps.copyWith(
-    primaryColor: defaultPrimaryColor,
+    primaryColor: 0xFF007AFF,
     primaryColors: defaultPrimaryColors,
     colorStyle: ColorStyle.vivid,
   ),
 );
+
+Config _useOrangeSoftDefault(Config config) {
+  final theme = config.themeProps;
+  if (theme.primaryColor != 0xFF007AFF ||
+      theme.colorStyle != ColorStyle.vivid) {
+    return config;
+  }
+  return config.copyWith(
+    themeProps: theme.copyWith(
+      primaryColor: defaultPrimaryColor,
+      primaryColors:
+          _sameColors(theme.primaryColors, const [
+            0xFF007AFF,
+            0xFFCB30E0,
+            0xFFFF2D55,
+            0xFFFF383C,
+            0xFFFF8D28,
+            0xFFFFCC00,
+            0xFF34C759,
+            0xFF8E8E93,
+          ])
+          ? defaultPrimaryColors
+          : theme.primaryColors,
+      colorStyle: ColorStyle.soft,
+    ),
+  );
+}
+
+bool _sameColors(List<int> first, List<int> second) =>
+    first.length == second.length &&
+    first.indexed.every((entry) => entry.$2 == second[entry.$1]);
 
 // The standard glass became the ultra tier when a lighter standard joined it.
 Config _keepGlassLook(Config config) =>

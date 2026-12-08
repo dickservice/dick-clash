@@ -212,9 +212,11 @@ Future<({List<Rule> addedRules, Script? script})> Function(Database)
 _normalSetupReader(int profileId, int? scriptId) =>
     (db) async => (
       addedRules: await db.rulesDao.queryAddedRules(profileId).get(),
-      script: scriptId == null || scriptId == -10086
-          ? Script.builtInDickService()
-          : await db.scriptsDao.get(scriptId).getSingleOrNull(),
+      script: switch (scriptId) {
+        null => null,
+        -10086 => Script.builtInDickService(),
+        final id => await db.scriptsDao.get(id).getSingleOrNull(),
+      },
     );
 
 /// Subscription profiles double as proxy providers for custom profiles.

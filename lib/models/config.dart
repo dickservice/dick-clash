@@ -483,6 +483,7 @@ Object? _readColorStyle(Map<dynamic, dynamic> json, String key) {
   return switch (json['schemeVariant']) {
     'monochrome' => ColorStyle.monochrome.name,
     'tonalSpot' || 'neutral' => ColorStyle.soft.name,
+    'content' || 'fidelity' || 'vibrant' => ColorStyle.vivid.name,
     _ => null,
   };
 }
@@ -502,7 +503,7 @@ abstract class ThemeProps with _$ThemeProps {
     int? primaryColor,
     @Default(defaultPrimaryColors) List<int> primaryColors,
     @Default(ThemeMode.system) ThemeMode themeMode,
-    @Default(ColorStyle.vivid)
+    @Default(ColorStyle.soft)
     @JsonKey(readValue: _readColorStyle)
     ColorStyle colorStyle,
     @Default(false) bool pureBlack,

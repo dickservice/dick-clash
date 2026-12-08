@@ -134,8 +134,8 @@ class AboutView extends ConsumerWidget {
               _buildLinkItem(
                 glyph: AppGlyphs.send,
                 title: 'Telegram',
-                url: 'https://t.me/FlClash',
-                label: 't.me/FlClash',
+                url: 'https://t.me/dickvpngroup',
+                label: 't.me/dickvpngroup',
               ),
             ],
           ),

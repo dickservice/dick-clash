@@ -82,13 +82,14 @@ void main() {
           widget is Semantics && widget.properties.label == Color(color).hex,
     );
 
-    testWidgets('starts on blue among the system colors', (tester) async {
+    testWidgets('starts on orange with a soft scheme', (tester) async {
       container
           .read(themeSettingProvider.notifier)
           .update((_) => defaultThemeProps);
       await pumpThemeView(tester);
 
-      expect(readTheme().primaryColor, 0xFF007AFF);
+      expect(readTheme().primaryColor, 0xFFFF8D28);
+      expect(readTheme().colorStyle, ColorStyle.soft);
       for (final color in defaultPrimaryColors) {
         expect(swatch(color), findsOneWidget);
       }
@@ -131,7 +132,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(readTheme().primaryColors, isNot(contains(0xFFFF8D28)));
-      expect(readTheme().primaryColor, defaultPrimaryColor);
+      expect(readTheme().primaryColor, isNull);
       expect(swatch(0xFFFF8D28), findsNothing);
     });
 

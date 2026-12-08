@@ -39,15 +39,15 @@ void main() {
   test('the desktop sidebar keeps connections right after proxies', () {
     for (final capturing in [false, true]) {
       expect(labelsFor(NavigationItemMode.desktop, capturing: capturing), [
-        PageLabel.dickServiceMine,
-        PageLabel.dickServiceShop,
-        PageLabel.dickServiceOrders,
-        PageLabel.dickServiceTickets,
         PageLabel.dashboard,
         PageLabel.proxies,
         PageLabel.requests,
         PageLabel.profiles,
         PageLabel.tools,
+        PageLabel.dickServiceMine,
+        PageLabel.dickServiceShop,
+        PageLabel.dickServiceOrders,
+        PageLabel.dickServiceTickets,
       ]);
     }
   });
