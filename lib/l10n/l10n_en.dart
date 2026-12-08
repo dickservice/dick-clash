@@ -4296,6 +4296,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get batchDownloadSpeedTest => 'Batch download speed test';
 
   @override
+  String get downloadTestSize => 'Download size selection';
+
+  @override
   String get downloadTestConcurrency => 'Download test concurrency';
 
   @override
@@ -4303,4 +4306,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get autoSelectSpeedLatency => 'Auto-select (speed + latency)';
+
+  @override
+  String get paymentChannelPrimary => 'Payment channel 1';
+
+  @override
+  String get paymentChannelBackup => 'Backup payment channel';
 }

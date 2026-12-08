@@ -6,6 +6,7 @@ import 'package:fl_clash/features/form/form_row.dart';
 import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/pages/dick_service/shop.dart';
+import 'package:fl_clash/pages/dick_service/_common.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -92,7 +93,11 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      TestApp(wrapInProviderScope: true, child: DickServiceShopPage(api: api)),
+      TestApp(
+        locale: const Locale('zh'),
+        wrapInProviderScope: true,
+        child: DickServiceShopPage(api: api),
+      ),
     );
     await settle(tester);
     await tester.tap(find.text('创建订单并打开支付'));
@@ -104,12 +109,47 @@ void main() {
 
   Finder submit() => find.widgetWithText(FilledButton, '创建订单并打开支付').last;
 
+  for (final method in [1, 3, 4]) {
+    testWidgets('payment channel $method uses its website method ID', (
+      tester,
+    ) async {
+      await prefs.setString(kDickServiceAuthDataKey, 'saved-auth');
+      api.recoveryOrders = [
+        DickServiceUserOrder.fromJson({
+          'trade_no': 'fixture-channel',
+          'plan_name': 'Fixture plan',
+          'status': 0,
+        }),
+      ];
+      await open(tester);
+      final picker = tester.widget<DickServicePicker<int>>(
+        find.byType(DickServicePicker<int>),
+      );
+      expect(picker.items.map((item) => item.value), [1, 3, 4]);
+      expect(picker.items.map((item) => item.child.data), [
+        '支付通道1',
+        '备用支付通道',
+        'usdt',
+      ]);
+      picker.onChanged!(method);
+      await tester.pumpAndSettle();
+      await tester.tap(submit());
+      await settle(tester);
+      expect(api.calls.last, 'checkout:saved-auth:fixture-channel:$method');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('plan without prices keeps the AOT purchase action enabled', (
     tester,
   ) async {
     api.withoutPrices = true;
     await tester.pumpWidget(
-      TestApp(wrapInProviderScope: true, child: DickServiceShopPage(api: api)),
+      TestApp(
+        locale: const Locale('zh'),
+        wrapInProviderScope: true,
+        child: DickServiceShopPage(api: api),
+      ),
     );
     await settle(tester);
     final button = find.widgetWithText(FilledButton, '创建订单并打开支付');

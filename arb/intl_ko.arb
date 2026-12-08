@@ -1238,7 +1238,10 @@
   "httpConditionTip": "같은 필드의 조건은 하나만 맞으면 되고, 다른 필드의 조건은 모두 맞아야 합니다.",
   "downloadSpeedTest": "다운로드 속도 테스트",
   "batchDownloadSpeedTest": "일괄 다운로드 속도 테스트",
+  "downloadTestSize": "다운로드 크기 선택",
   "downloadTestConcurrency": "동시 다운로드 테스트 수",
   "downloadTestFailed": "다운로드 실패",
-  "autoSelectSpeedLatency": "자동 선택 (속도 + 지연 시간)"
+  "autoSelectSpeedLatency": "자동 선택 (속도 + 지연 시간)",
+  "paymentChannelPrimary": "결제 채널 1",
+  "paymentChannelBackup": "예비 결제 채널"
 }

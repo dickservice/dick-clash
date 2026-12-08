@@ -4044,6 +4044,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get batchDownloadSpeedTest => '批量下载测速';
 
   @override
+  String get downloadTestSize => '下载大小选择';
+
+  @override
   String get downloadTestConcurrency => '下载测速并发数';
 
   @override
@@ -4051,4 +4054,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get autoSelectSpeedLatency => '自动优选（速度＋延迟）';
+
+  @override
+  String get paymentChannelPrimary => '支付通道1';
+
+  @override
+  String get paymentChannelBackup => '备用支付通道';
 }

@@ -12,7 +12,26 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-const _downloadTestUrl = 'https://speed.cloudflare.com/__down?bytes=2000000';
+const downloadTestSizes = [1, 5, 10, 50, 100];
+const defaultDownloadTestSize = 10;
+const _sizeKey = 'proxy_download_speed_test_size_mb';
+
+Future<int> getDownloadTestSize() async {
+  final storage = await preferences.sharedPreferencesCompleter.future;
+  final value = storage?.getInt(_sizeKey);
+  return downloadTestSizes.contains(value) ? value! : defaultDownloadTestSize;
+}
+
+Future<void> setDownloadTestSize(int value) async {
+  final storage = await preferences.sharedPreferencesCompleter.future;
+  await storage?.setInt(
+    _sizeKey,
+    downloadTestSizes.contains(value) ? value : defaultDownloadTestSize,
+  );
+}
+
+Future<String> _downloadTestUrl() async =>
+    'https://speed.cloudflare.com/__down?bytes=${await getDownloadTestSize() * 1000000}';
 const _concurrencyKey = 'proxy_download_speed_test_concurrency';
 const defaultDownloadTestConcurrency = 6;
 const maxDownloadTestConcurrency = 16;
@@ -66,7 +85,9 @@ class ProxySpeedStore extends ChangeNotifier with CoreEventListener {
     notifyListeners();
     var speed = -1;
     try {
-      speed = await _core.getDownloadSpeed(_downloadTestUrl, name);
+      final url = await _downloadTestUrl();
+      if (_disposed) return;
+      speed = await _core.getDownloadSpeed(url, name);
     } catch (error) {
       _logError(error);
     } finally {
@@ -90,8 +111,10 @@ class ProxySpeedStore extends ChangeNotifier with CoreEventListener {
     try {
       final concurrency = await getDownloadTestConcurrency();
       if (_disposed) return;
+      final url = await _downloadTestUrl();
+      if (_disposed) return;
       results = await _core.getDownloadSpeedBatch(
-        url: _downloadTestUrl,
+        url: url,
         proxyNames: targets.toList(),
         concurrency: concurrency,
         requestId: batchId,

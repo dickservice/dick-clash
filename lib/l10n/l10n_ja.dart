@@ -4091,6 +4091,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get batchDownloadSpeedTest => '一括ダウンロード速度テスト';
 
   @override
+  String get downloadTestSize => 'ダウンロードサイズ';
+
+  @override
   String get downloadTestConcurrency => '速度テストの同時実行数';
 
   @override
@@ -4098,4 +4101,10 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get autoSelectSpeedLatency => '自動選択（速度＋遅延）';
+
+  @override
+  String get paymentChannelPrimary => '決済チャネル1';
+
+  @override
+  String get paymentChannelBackup => '予備の決済チャネル';
 }

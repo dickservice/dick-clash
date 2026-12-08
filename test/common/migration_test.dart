@@ -465,6 +465,43 @@ void main() {
         },
       );
 
+      test(
+        'existing proxy list switches to tabs once and keeps other options',
+        () async {
+          const style = ProxiesStyleProps(
+            type: ProxiesType.list,
+            sortType: ProxiesSortType.delay,
+            hideTimeoutProxies: true,
+          );
+          final store = _FakeMigrationStore(
+            configMap: jsonDecode(
+              jsonEncode(
+                const Config(
+                  themeProps: defaultThemeProps,
+                  proxiesStyleProps: style,
+                ),
+              ),
+            ),
+            version: Migration.currentVersion,
+            upgradeVersion: 6,
+          );
+          final config = await Migration(store: store).run();
+          expect(
+            config.proxiesStyleProps,
+            style.copyWith(type: ProxiesType.tab),
+          );
+          final nextStore = _FakeMigrationStore(
+            configMap: jsonDecode(
+              jsonEncode(config.copyWith(proxiesStyleProps: style)),
+            ),
+            version: Migration.currentVersion,
+            upgradeVersion: store.upgradeVersion,
+          );
+          final restored = await Migration(store: nextStore).run();
+          expect(restored.proxiesStyleProps.type, ProxiesType.list);
+        },
+      );
+
       test('a new install only records it', () async {
         final store = _FakeMigrationStore(
           configMap: null,

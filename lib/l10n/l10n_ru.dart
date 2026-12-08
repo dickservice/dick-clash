@@ -4293,6 +4293,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get batchDownloadSpeedTest => 'Массовый тест загрузки';
 
   @override
+  String get downloadTestSize => 'Размер загрузки';
+
+  @override
   String get downloadTestConcurrency => 'Параллельных тестов загрузки';
 
   @override
@@ -4300,4 +4303,10 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get autoSelectSpeedLatency => 'Автовыбор (скорость и задержка)';
+
+  @override
+  String get paymentChannelPrimary => 'Платёжный канал 1';
+
+  @override
+  String get paymentChannelBackup => 'Резервный платёжный канал';
 }

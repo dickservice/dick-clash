@@ -1424,7 +1424,10 @@
   "httpConditionTip": "Conditions on one field match any of them, on different fields all.",
   "downloadSpeedTest": "Download speed test",
   "batchDownloadSpeedTest": "Batch download speed test",
+  "downloadTestSize": "Download size selection",
   "downloadTestConcurrency": "Download test concurrency",
   "downloadTestFailed": "Download failed",
-  "autoSelectSpeedLatency": "Auto-select (speed + latency)"
+  "autoSelectSpeedLatency": "Auto-select (speed + latency)",
+  "paymentChannelPrimary": "Payment channel 1",
+  "paymentChannelBackup": "Backup payment channel"
 }

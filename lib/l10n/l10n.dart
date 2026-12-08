@@ -7542,6 +7542,12 @@ abstract class AppLocalizations {
   /// **'Batch download speed test'**
   String get batchDownloadSpeedTest;
 
+  /// No description provided for @downloadTestSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Download size selection'**
+  String get downloadTestSize;
+
   /// No description provided for @downloadTestConcurrency.
   ///
   /// In en, this message translates to:
@@ -7559,6 +7565,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Auto-select (speed + latency)'**
   String get autoSelectSpeedLatency;
+
+  /// No description provided for @paymentChannelPrimary.
+  ///
+  /// In en, this message translates to:
+  /// **'Payment channel 1'**
+  String get paymentChannelPrimary;
+
+  /// No description provided for @paymentChannelBackup.
+  ///
+  /// In en, this message translates to:
+  /// **'Backup payment channel'**
+  String get paymentChannelBackup;
 }
 
 class _AppLocalizationsDelegate

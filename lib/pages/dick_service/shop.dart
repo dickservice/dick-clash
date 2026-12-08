@@ -1,4 +1,5 @@
 import 'package:fl_clash/features/form/form_row.dart';
+import 'package:fl_clash/common/context.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 import 'package:prism_ui/icons/icons.dart';
@@ -439,10 +440,16 @@ class _PurchaseSheetState extends State<_PurchaseSheet> {
             DickServicePicker<int>(
               initialValue: _method,
               decoration: const InputDecoration(hintText: '支付方式'),
-              items: const [
-                DickServicePickerItem(value: 1, child: Text('支付宝')),
-                DickServicePickerItem(value: 2, child: Text('微信')),
-                DickServicePickerItem(value: 3, child: Text('USDT')),
+              items: [
+                DickServicePickerItem(
+                  value: 1,
+                  child: Text(context.appLocalizations.paymentChannelPrimary),
+                ),
+                DickServicePickerItem(
+                  value: 3,
+                  child: Text(context.appLocalizations.paymentChannelBackup),
+                ),
+                const DickServicePickerItem(value: 4, child: Text('usdt')),
               ],
               onChanged: _busy
                   ? null

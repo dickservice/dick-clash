@@ -4169,6 +4169,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get batchDownloadSpeedTest => '일괄 다운로드 속도 테스트';
 
   @override
+  String get downloadTestSize => '다운로드 크기 선택';
+
+  @override
   String get downloadTestConcurrency => '동시 다운로드 테스트 수';
 
   @override
@@ -4176,4 +4179,10 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get autoSelectSpeedLatency => '자동 선택 (속도 + 지연 시간)';
+
+  @override
+  String get paymentChannelPrimary => '결제 채널 1';
+
+  @override
+  String get paymentChannelBackup => '예비 결제 채널';
 }

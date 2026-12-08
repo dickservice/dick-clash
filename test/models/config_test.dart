@@ -906,9 +906,18 @@ void main() {
   group('ProxiesStyleProps JSON round-trip', () {
     test('default values', () {
       const props = ProxiesStyleProps();
-      expect(props.type, ProxiesType.list);
+      expect(props.type, ProxiesType.tab);
       expect(props.sortType, ProxiesSortType.none);
       expect(props.layout, ProxiesLayout.standard);
+    });
+
+    test('missing style uses tabs and explicit list remains available', () {
+      expect(ProxiesStyleProps.fromJson(null).type, ProxiesType.tab);
+      expect(ProxiesStyleProps.fromJson({}).type, ProxiesType.tab);
+      expect(
+        ProxiesStyleProps.fromJson({'type': 'list'}).type,
+        ProxiesType.list,
+      );
     });
 
     test('round-trip with custom values', () {

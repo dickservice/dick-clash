@@ -1238,7 +1238,10 @@
   "httpConditionTip": "同じフィールドの条件はいずれか一つ、異なるフィールドの条件はすべてに一致します。",
   "downloadSpeedTest": "ダウンロード速度テスト",
   "batchDownloadSpeedTest": "一括ダウンロード速度テスト",
+  "downloadTestSize": "ダウンロードサイズ",
   "downloadTestConcurrency": "速度テストの同時実行数",
   "downloadTestFailed": "ダウンロード失敗",
-  "autoSelectSpeedLatency": "自動選択（速度＋遅延）"
+  "autoSelectSpeedLatency": "自動選択（速度＋遅延）",
+  "paymentChannelPrimary": "決済チャネル1",
+  "paymentChannelBackup": "予備の決済チャネル"
 }

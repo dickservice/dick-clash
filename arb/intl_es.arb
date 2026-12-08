@@ -1238,7 +1238,10 @@
   "httpConditionTip": "Las condiciones de un mismo campo se cumplen con una de ellas; las de campos distintos, todas.",
   "downloadSpeedTest": "Prueba de velocidad de descarga",
   "batchDownloadSpeedTest": "Prueba de velocidad de descarga por lotes",
+  "downloadTestSize": "Tamaño de descarga",
   "downloadTestConcurrency": "Pruebas de descarga simultáneas",
   "downloadTestFailed": "Error de descarga",
-  "autoSelectSpeedLatency": "Selección automática (velocidad + latencia)"
+  "autoSelectSpeedLatency": "Selección automática (velocidad + latencia)",
+  "paymentChannelPrimary": "Canal de pago 1",
+  "paymentChannelBackup": "Canal de pago alternativo"
 }

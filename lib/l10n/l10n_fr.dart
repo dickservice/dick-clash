@@ -4347,6 +4347,9 @@ class AppLocalizationsFr extends AppLocalizations {
       'Test groupé de vitesse de téléchargement';
 
   @override
+  String get downloadTestSize => 'Taille du téléchargement';
+
+  @override
   String get downloadTestConcurrency =>
       'Nombre de tests de téléchargement simultanés';
 
@@ -4356,4 +4359,10 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get autoSelectSpeedLatency =>
       'Sélection automatique (vitesse + latence)';
+
+  @override
+  String get paymentChannelPrimary => 'Canal de paiement 1';
+
+  @override
+  String get paymentChannelBackup => 'Canal de paiement secondaire';
 }

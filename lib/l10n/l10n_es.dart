@@ -4344,6 +4344,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'Prueba de velocidad de descarga por lotes';
 
   @override
+  String get downloadTestSize => 'Tamaño de descarga';
+
+  @override
   String get downloadTestConcurrency => 'Pruebas de descarga simultáneas';
 
   @override
@@ -4352,4 +4355,10 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get autoSelectSpeedLatency =>
       'Selección automática (velocidad + latencia)';
+
+  @override
+  String get paymentChannelPrimary => 'Canal de pago 1';
+
+  @override
+  String get paymentChannelBackup => 'Canal de pago alternativo';
 }

@@ -31,6 +31,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   bool _isTab = false;
   bool _autoSelecting = false;
   int _downloadConcurrency = defaultDownloadTestConcurrency;
+  int _downloadSize = defaultDownloadTestSize;
 
   void _testDownloadSpeed() {
     final proxies = _isTab
@@ -87,6 +88,17 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
               },
             ),
         ],
+      ),
+      _optionsMenuItem(
+        glyph: AppGlyphs.arrowDown,
+        label: appLocalizations.downloadTestSize,
+        options: downloadTestSizes,
+        value: _downloadSize,
+        textOf: (size) => '${size}M',
+        onSelected: (size) async {
+          await setDownloadTestSize(size);
+          if (mounted) setState(() => _downloadSize = size);
+        },
       ),
       _optionsMenuItem(
         glyph: AppGlyphs.appsList,
@@ -182,6 +194,9 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   @override
   void initState() {
     super.initState();
+    getDownloadTestSize().then((value) {
+      if (mounted) setState(() => _downloadSize = value);
+    });
     getDownloadTestConcurrency().then((value) {
       if (mounted) setState(() => _downloadConcurrency = value);
     });
@@ -209,36 +224,44 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     final speedStore = ref.watch(proxySpeedStoreProvider);
     return ListenableBuilder(
       listenable: speedStore,
-      builder: (context, _) => Scaffold(
-        isLoading: isLoading,
-        resizeToAvoidBottomInset: false,
-        primaryAction: primaryAction,
-        searchActions: [?primaryAction],
-        iconActions: [
-          if (!picker)
-            IconButtonData(
-              glyph: AppGlyphs.speed,
-              tooltip: context.appLocalizations.batchDownloadSpeedTest,
-              isLoading: speedStore.batchTesting,
-              onPressed: speedStore.batchTesting ? null : _testDownloadSpeed,
-            ),
-          if (_isTab && !picker)
-            IconButtonData(
-              glyph: AppGlyphs.locate,
-              onPressed: () {
-                _proxiesTabKey.currentState?.scrollToGroupSelected();
-              },
-              tooltip: context.appLocalizations.scrollToSelected,
-            ),
-        ],
-        menuItems: picker ? const [] : _buildMenuItems(context, style),
-        title: context.appLocalizations.proxies,
-        searchState: AppBarSearchState(onSearch: _onSearch),
-        body: switch (style.type) {
-          ProxiesType.tab => _tabView,
-          ProxiesType.list => const ProxiesListView(),
-        },
-      ),
+      builder: (context, _) {
+        final downloadAction = IconButtonData(
+          glyph: AppGlyphs.speed,
+          tooltip: context.appLocalizations.batchDownloadSpeedTest,
+          isLoading: speedStore.batchTesting,
+          onPressed: speedStore.batchTesting ? null : _testDownloadSpeed,
+        );
+        return Scaffold(
+          isLoading: isLoading,
+          resizeToAvoidBottomInset: false,
+          primaryAction: picker ? primaryAction : null,
+          selectionActions: [
+            if (!picker && _isTab) ...[?primaryAction, downloadAction],
+          ],
+          searchActions: [
+            if (picker) ?primaryAction,
+            if (!picker && !_isTab) downloadAction,
+          ],
+          iconActions: [
+            if (!picker && !_isTab) downloadAction,
+            if (_isTab && !picker)
+              IconButtonData(
+                glyph: AppGlyphs.locate,
+                onPressed: () {
+                  _proxiesTabKey.currentState?.scrollToGroupSelected();
+                },
+                tooltip: context.appLocalizations.scrollToSelected,
+              ),
+          ],
+          menuItems: picker ? const [] : _buildMenuItems(context, style),
+          title: context.appLocalizations.proxies,
+          searchState: AppBarSearchState(onSearch: _onSearch),
+          body: switch (style.type) {
+            ProxiesType.tab => _tabView,
+            ProxiesType.list => const ProxiesListView(),
+          },
+        );
+      },
     );
   }
 }

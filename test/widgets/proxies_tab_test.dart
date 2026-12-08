@@ -650,6 +650,32 @@ void main() {
     expect(current.right, lessThan(more.left));
   });
 
+  testWidgets('tab toolbar keeps latency left of download at phone width', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: globalContainer,
+        child: const TestApp(child: ProxiesView()),
+      ),
+    );
+    await tester.pump();
+    final latency = find.byGlyph(AppGlyphs.bolt);
+    final download = find.byGlyph(AppGlyphs.speed);
+    expect(find.byType(GroupTabs), findsOneWidget);
+    expect(latency, findsOneWidget);
+    expect(download, findsOneWidget);
+    expect(
+      tester.getCenter(latency).dx,
+      lessThan(tester.getCenter(download).dx),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the bar following the current group leaves the page built', (
     tester,
   ) async {

@@ -7,6 +7,8 @@ import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/l10n_labels.dart';
 import 'package:fl_clash/common/request.dart';
+import 'package:fl_clash/common/preferences.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
@@ -19,6 +21,7 @@ import 'package:fl_clash/views/config/rules.dart';
 import 'package:fl_clash/views/config/scripts.dart';
 import 'package:fl_clash/views/profiles/extend/added_rules.dart';
 import 'package:fl_clash/views/proxies/proxies.dart';
+import 'package:fl_clash/views/proxies/proxy_speed_test.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
@@ -160,6 +163,9 @@ void main() {
     tester,
   ) async {
     final container = _containerFor(tester);
+    container
+        .read(proxiesStyleSettingProvider.notifier)
+        .update((state) => state.copyWith(type: ProxiesType.list));
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -232,6 +238,8 @@ void main() {
       ),
       findsNothing,
     );
+    await tester.ensureVisible(inMenu(find.text(l10n.hideTimeoutProxies)));
+    await tester.pumpAndSettle();
     await tester.tap(inMenu(find.text(l10n.hideTimeoutProxies)));
     await tester.pumpAndSettle();
 
@@ -240,6 +248,42 @@ void main() {
       isTrue,
     );
     expect(find.byType(PopupMenu), findsNothing);
+  });
+
+  testWidgets('download size follows concurrency and persists the selection', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = await SharedPreferences.getInstance();
+      preferences.sharedPreferencesCompleter = Completer()..complete(storage);
+    });
+    final container = _containerFor(tester);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const TestApp(child: ProxiesView()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final l10n = currentAppLocalizations;
+    await openProxiesMenu(tester);
+    expect(
+      tester.getTopLeft(inMenu(find.text(l10n.downloadTestConcurrency))).dy,
+      lessThan(tester.getTopLeft(inMenu(find.text(l10n.downloadTestSize))).dy),
+    );
+    await tester.tap(inMenu(find.text(l10n.downloadTestSize)));
+    await tester.pumpAndSettle();
+    for (final size in [1, 5, 10, 50, 100]) {
+      expect(inMenu(find.text('${size}M')), findsOneWidget);
+    }
+    await tester.tap(inMenu(find.text('50M')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() async {
+      expect(await getDownloadTestSize(), 50);
+      await setDownloadTestSize(10);
+    });
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('about view renders version and link sections', (tester) async {

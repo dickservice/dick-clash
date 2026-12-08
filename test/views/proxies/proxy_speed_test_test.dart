@@ -1,5 +1,8 @@
 import 'dart:async';
 
+import 'package:fl_clash/common/preferences.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:fl_clash/core/controller.dart';
 import 'package:fl_clash/core/interface.dart';
 import 'package:mocktail/mocktail.dart';
@@ -11,6 +14,28 @@ class _Core extends Mock implements CoreHandlerInterface {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    preferences.sharedPreferencesCompleter = Completer()..complete(storage);
+  });
+
+  test(
+    'download size defaults, persists all options and rejects invalid sizes',
+    () async {
+      expect(await getDownloadTestSize(), 10);
+      for (final size in [1, 5, 10, 50, 100]) {
+        await setDownloadTestSize(size);
+        expect(await getDownloadTestSize(), size);
+      }
+      await setDownloadTestSize(2);
+      expect(await getDownloadTestSize(), 10);
+      final storage = await preferences.sharedPreferencesCompleter.future;
+      await storage!.setInt('proxy_download_speed_test_size_mb', -1);
+      expect(await getDownloadTestSize(), 10);
+    },
+  );
 
   group('fastestProxy', () {
     const slow = Proxy(name: 'slow', type: 'ss');
@@ -79,6 +104,36 @@ void main() {
       expect(store.isTesting('node'), isFalse);
       expect(store.speedOf('node'), 1250000);
       verify(() => core.getDownloadSpeed(any(), 'node')).called(1);
+    });
+
+    test('single and batch requests use the selected download bytes', () async {
+      when(
+        () => core.getDownloadSpeed(any(), any()),
+      ).thenAnswer((_) async => 42);
+      when(
+        () => core.getDownloadSpeedBatch(
+          url: any(named: 'url'),
+          proxyNames: any(named: 'proxyNames'),
+          concurrency: any(named: 'concurrency'),
+          requestId: any(named: 'requestId'),
+        ),
+      ).thenAnswer((_) async => {'node': 42});
+      for (final size in [1, 5, 10, 50, 100]) {
+        await setDownloadTestSize(size);
+        final url =
+            'https://speed.cloudflare.com/__down?bytes=${size * 1000000}';
+        await store.test('node');
+        verify(() => core.getDownloadSpeed(url, 'node')).called(1);
+        await store.testBatch(['node']);
+        verify(
+          () => core.getDownloadSpeedBatch(
+            url: url,
+            proxyNames: ['node'],
+            concurrency: 6,
+            requestId: any(named: 'requestId'),
+          ),
+        ).called(1);
+      }
     });
 
     test('failed tests clear pending state and allow retry', () async {

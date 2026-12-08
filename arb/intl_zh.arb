@@ -1238,7 +1238,10 @@
   "httpConditionTip": "同一字段的条件满足其一即可，不同字段的都要满足。",
   "downloadSpeedTest": "下载测速",
   "batchDownloadSpeedTest": "批量下载测速",
+  "downloadTestSize": "下载大小选择",
   "downloadTestConcurrency": "下载测速并发数",
   "downloadTestFailed": "下载失败",
-  "autoSelectSpeedLatency": "自动优选（速度＋延迟）"
+  "autoSelectSpeedLatency": "自动优选（速度＋延迟）",
+  "paymentChannelPrimary": "支付通道1",
+  "paymentChannelBackup": "备用支付通道"
 }
