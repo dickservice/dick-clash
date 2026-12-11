@@ -4047,6 +4047,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get downloadTestSize => '下载大小选择';
 
   @override
+  String get downloadTestSource => '下载链接选择';
+
+  @override
+  String get boundAirportSubscription => '已绑定机场订阅';
+
+  @override
   String get downloadTestConcurrency => '下载测速并发数';
 
   @override

@@ -1,5 +1,4 @@
-// Port of Dick Service v1.0.15 AOT evidence.
-// Evidence source: work/flclash-diff/aot-dick-full/asm/fl_clash/common/dick_service_api.dart
+// Dick Service API client for the app's bound subscription.
 
 import 'dart:convert';
 import 'dart:math';
@@ -11,7 +10,7 @@ import 'package:dio/dio.dart';
 /// Verified from AOT:
 /// baseUrl, UA, client id, signing key, header names, join("\n") HMAC.
 class DickServiceApi {
-  static const String baseUrl = 'https://airport.dicksupport.top';
+  static const String baseUrl = 'https://apiapi.dicksupport.top';
   static const String userAgent =
       'AuroraDeck/7.4.2 (Android; ndk-aurora-74; rv:20260630)';
   static const String clientId = 'ndk-aurora-74';
@@ -311,7 +310,7 @@ class DickServiceApi {
   }
 
   Future<List<_LoginEndpoint>> _resolveEndpointCandidates() async => [
-    const _LoginEndpoint('https://airport.dicksupport.top'),
+    const _LoginEndpoint(baseUrl),
   ];
 
   Future<AuthSession> _loginWithEndpoint(

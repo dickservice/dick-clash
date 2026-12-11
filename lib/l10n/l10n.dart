@@ -7548,6 +7548,18 @@ abstract class AppLocalizations {
   /// **'Download size selection'**
   String get downloadTestSize;
 
+  /// No description provided for @downloadTestSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Download link selection'**
+  String get downloadTestSource;
+
+  /// No description provided for @boundAirportSubscription.
+  ///
+  /// In en, this message translates to:
+  /// **'Bound airport subscription'**
+  String get boundAirportSubscription;
+
   /// No description provided for @downloadTestConcurrency.
   ///
   /// In en, this message translates to:

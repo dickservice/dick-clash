@@ -4347,6 +4347,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get downloadTestSize => 'Tamaño de descarga';
 
   @override
+  String get downloadTestSource => 'Fuente de descarga';
+
+  @override
+  String get boundAirportSubscription => 'Suscripción del aeropuerto vinculada';
+
+  @override
   String get downloadTestConcurrency => 'Pruebas de descarga simultáneas';
 
   @override

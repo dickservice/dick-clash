@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:fl_clash/common/cloudflare_profile.dart';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -222,8 +224,21 @@ extension ProfileExtension on Profile {
     if (await validate(path, ageSecretKey) case final issue?) {
       throw MessageException(issue);
     }
-    final mFile = await file;
-    await tempFile.copy(mFile.path);
+    await withCloudflareProfileWrite(id, () async {
+      if (isDickServiceBound) {
+        final prefs = await preferences.sharedPreferencesCompleter.future;
+        final endpoint = prefs?.getString(cloudflareEndpointKey(id));
+        if (endpoint != null && endpoint.isNotEmpty) {
+          final overridden = overrideCloudflareEndpoint(bytes, endpoint);
+          await tempFile.safeWriteAsBytes(overridden);
+          if (await validate(path, ageSecretKey) case final issue?) {
+            throw MessageException(issue);
+          }
+        }
+      }
+      final mFile = await file;
+      await tempFile.copy(mFile.path);
+    });
     await tempFile.safeDelete();
     return copyWith(lastUpdateDate: DateTime.now());
   }

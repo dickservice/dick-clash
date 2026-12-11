@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 // `Profiles`, `Scripts` and `ProxyGroups` name both a drift table and a
 // notifier, so the schema side is imported behind a prefix.
 import 'package:fl_clash/common/app_localizations.dart';
+import 'package:fl_clash/common/dick_service_profile.dart';
 import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -116,6 +117,29 @@ void main() {
     });
 
     List<Profile> read() => container.read(profilesProvider);
+
+    test(
+      'bound profile stays first on import, reorder and database reload',
+      () async {
+        final normal = profile(1, label: 'Normal', order: 0);
+        final bound = profile(
+          2,
+          label: 'Dick Service',
+          order: 10,
+        ).copyWith(url: kDickServiceBoundSubscribeUrl);
+        notifier.put(normal);
+        notifier.put(bound);
+        expect(read().map((p) => p.id), [2, 1]);
+        await pumpEventQueue();
+        expect(read().map((p) => p.id), [2, 1]);
+        notifier.reorder([normal, bound]);
+        expect(read().map((p) => p.id), [2, 1]);
+        await pumpEventQueue();
+        container.invalidate(profilesProvider);
+        await keepAlive(profilesProvider);
+        expect(read().map((p) => p.id), [2, 1]);
+      },
+    );
 
     test('put persists the row and the stream echoes it back', () async {
       notifier.put(profile(1, label: 'First'));

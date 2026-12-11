@@ -29,6 +29,6 @@ All **13 traces** show **zero network syscall attempts**. Five runtime file+netw
 
 ## Preservation and remaining boundary
 
-S’s manifests verify **989/989 baseline hashes unchanged**, including both retained tests; all **987 predecessor baseline hashes** still match. **132 old evidence/report hashes** and **1,062 effective dependency-source hashes** remain unchanged. Exactly one new Go test file appears, SHA256 `fc29f600bb96c5379e80902cb60592ddef8c307ca235401791694eaec62224ef`. Scoped whitespace checks pass.
+S’s manifests verify **989/989 baseline hashes unchanged**, including both retained tests; all **987 predecessor baseline hashes** still match. **132 old evidence and report hashes** and **1,062 effective dependency-source hashes** remain unchanged. Exactly one new Go test file appears, SHA256 `fc29f600bb96c5379e80902cb60592ddef8c307ca235401791694eaec62224ef`. Scoped whitespace checks pass.
 
 Current-source closure does **not** establish unknown original dirty-APK source/runtime or ClientHello-byte parity. Outbound option propagation, enabled REALITY, ShadowTLS handshake closure and executor/provider reload remain untested. Next prerequisite is a separately initialization-reviewed, handshake-free outbound consumer probe; absent that, importing unrelated outbound transports merely to inflate counts is inappropriate.

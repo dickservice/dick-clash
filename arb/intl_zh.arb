@@ -1239,6 +1239,8 @@
   "downloadSpeedTest": "下载测速",
   "batchDownloadSpeedTest": "批量下载测速",
   "downloadTestSize": "下载大小选择",
+  "downloadTestSource": "下载链接选择",
+  "boundAirportSubscription": "已绑定机场订阅",
   "downloadTestConcurrency": "下载测速并发数",
   "downloadTestFailed": "下载失败",
   "autoSelectSpeedLatency": "自动优选（速度＋延迟）",

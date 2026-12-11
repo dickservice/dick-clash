@@ -155,7 +155,7 @@ class ProxyCard extends ConsumerWidget {
                 child: _ProxyDesc(proxy: proxy, style: typeStyle),
               ),
               const SizedBox(height: 6),
-              delayText,
+              ProxySpeedText(proxyName: proxy.name),
             ],
           )
         : SizedBox(
@@ -170,7 +170,7 @@ class ProxyCard extends ConsumerWidget {
                     text: Text(proxy.type, maxLines: 1, style: typeStyle),
                   ),
                 ),
-                delayText,
+                ProxySpeedText(proxyName: proxy.name),
               ],
             ),
           );
@@ -224,7 +224,7 @@ class ProxyCard extends ConsumerWidget {
                 const SizedBox(height: 8),
                 details,
                 const SizedBox(height: 4),
-                ProxySpeedText(proxyName: proxy.name),
+                delayText,
               ],
             ),
           ),

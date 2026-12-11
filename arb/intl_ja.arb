@@ -1239,6 +1239,8 @@
   "downloadSpeedTest": "ダウンロード速度テスト",
   "batchDownloadSpeedTest": "一括ダウンロード速度テスト",
   "downloadTestSize": "ダウンロードサイズ",
+  "downloadTestSource": "ダウンロードリンク",
+  "boundAirportSubscription": "空港サブスクリプションにバインド済み",
   "downloadTestConcurrency": "速度テストの同時実行数",
   "downloadTestFailed": "ダウンロード失敗",
   "autoSelectSpeedLatency": "自動選択（速度＋遅延）",

@@ -169,6 +169,29 @@ void main() {
     },
   );
 
+  testWidgets('bound profile edit locks name and URL and hides file edit', (
+    tester,
+  ) async {
+    await pumpEditProfile(
+      tester,
+      profile: Profile.normal(
+        label: 'Dick Service',
+        url: kDickServiceBoundSubscribeUrl,
+      ),
+    );
+
+    expect(find.text('Dick Service'), findsOneWidget);
+    expect(
+      find.text(currentAppLocalizations.boundAirportSubscription),
+      findsOneWidget,
+    );
+    expect(
+      find.widgetWithText(DecorationListItem, currentAppLocalizations.profile),
+      findsNothing,
+    );
+    expect(find.byType(EditableText), findsNWidgets(2));
+  });
+
   testWidgets('saving with auto update off ignores an emptied interval', (
     tester,
   ) async {

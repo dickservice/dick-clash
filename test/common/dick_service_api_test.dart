@@ -63,6 +63,8 @@ void main() {
     final api = DickServiceApi();
     addTearDown(api.dio.close);
 
+    expect(DickServiceApi.baseUrl, 'https://apiapi.dicksupport.top');
+    expect(api.dio.options.baseUrl, DickServiceApi.baseUrl);
     expect(api.dio.options.connectTimeout, const Duration(seconds: 8));
     expect(api.dio.options.receiveTimeout, const Duration(seconds: 25));
     final validateStatus = api.dio.options.validateStatus;

@@ -576,7 +576,14 @@ jobs:
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ./dist/*
+          files: |
+            ./dist/*.apk
+            ./dist/*.exe
+            ./dist/*.zip
+            ./dist/*.dmg
+            ./dist/*.deb
+            ./dist/*.rpm
+            ./dist/*.AppImage
           body_path: './release.md'
           prerelease: ${{ env.IS_STABLE != 'true' }}
           make_latest: ${{ env.IS_STABLE == 'true' }}

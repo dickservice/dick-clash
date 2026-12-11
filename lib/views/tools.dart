@@ -13,6 +13,7 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'cloudflare_optimizer.dart';
 import 'config/advanced.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
@@ -88,7 +89,13 @@ class _ToolViewState extends ConsumerState<ToolsView> {
             return Container();
           }
           return generateSection(
-            items: state.navigationItems.map(_buildNavigationMenuItem),
+            items: [
+              for (final item in state.navigationItems) ...[
+                _buildNavigationMenuItem(item),
+                if (item.label == PageLabel.resources)
+                  const CloudflareOptimizerItem(),
+              ],
+            ],
           );
         },
       ),

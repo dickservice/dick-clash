@@ -6,6 +6,9 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,11 +38,30 @@ func testDownloadSpeed(proxyName, testURL string, timeout int64) *DownloadSpeed 
 
 	ctx, cancel := context.WithTimeout(context.Background(), duration)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil)
+	requestURL, err := url.Parse(testURL)
+	if err != nil {
+		return result
+	}
+	rangeValue := requestURL.Fragment
+	requestURL.Fragment = ""
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL.String(), nil)
 	if err != nil || req.URL.Hostname() == "" || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
 		return result
 	}
 	req.Header.Set("Cache-Control", "no-cache")
+	var byteLimit int64
+	if strings.HasPrefix(rangeValue, "range=") {
+		if !strings.HasPrefix(rangeValue, "range=bytes=0-") {
+			return result
+		}
+		last, parseErr := strconv.ParseInt(strings.TrimPrefix(rangeValue, "range=bytes=0-"), 10, 64)
+		if parseErr != nil || last < 0 || last >= 100000000 {
+			return result
+		}
+		byteLimit = last + 1
+		req.Header.Set("Range", "bytes=0-"+strconv.FormatInt(last, 10))
+		req.Header.Set("Accept-Encoding", "identity")
+	}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			metadata := &constant.Metadata{NetWork: constant.TCP, Type: constant.INNER}
@@ -60,7 +82,12 @@ func testDownloadSpeed(proxyName, testURL string, timeout int64) *DownloadSpeed 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return result
 	}
-	n, err := io.Copy(io.Discard, resp.Body)
+	var n int64
+	if byteLimit > 0 {
+		n, err = io.CopyN(io.Discard, resp.Body, byteLimit)
+	} else {
+		n, err = io.Copy(io.Discard, resp.Body)
+	}
 	if err != nil || n <= 0 {
 		return result
 	}

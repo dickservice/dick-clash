@@ -32,6 +32,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   bool _autoSelecting = false;
   int _downloadConcurrency = defaultDownloadTestConcurrency;
   int _downloadSize = defaultDownloadTestSize;
+  DownloadTestSource _downloadSource = defaultDownloadTestSource;
 
   void _testDownloadSpeed() {
     final proxies = _isTab
@@ -98,6 +99,17 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
         onSelected: (size) async {
           await setDownloadTestSize(size);
           if (mounted) setState(() => _downloadSize = size);
+        },
+      ),
+      _optionsMenuItem(
+        glyph: AppGlyphs.speed,
+        label: appLocalizations.downloadTestSource,
+        options: DownloadTestSource.values,
+        value: _downloadSource,
+        textOf: (source) => source.label,
+        onSelected: (source) async {
+          await setDownloadTestSource(source);
+          if (mounted) setState(() => _downloadSource = source);
         },
       ),
       _optionsMenuItem(
@@ -200,6 +212,9 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     getDownloadTestConcurrency().then((value) {
       if (mounted) setState(() => _downloadConcurrency = value);
     });
+    getDownloadTestSource().then((value) {
+      if (mounted) setState(() => _downloadSource = value);
+    });
     ref.listenManual(
       proxiesStyleSettingProvider.select(
         (state) => state.type == ProxiesType.tab,
@@ -236,7 +251,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
           resizeToAvoidBottomInset: false,
           primaryAction: picker ? primaryAction : null,
           selectionActions: [
-            if (!picker && _isTab) ...[?primaryAction, downloadAction],
+            if (!picker && _isTab) ...[downloadAction, ?primaryAction],
           ],
           searchActions: [
             if (picker) ?primaryAction,

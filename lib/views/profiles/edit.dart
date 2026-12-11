@@ -127,10 +127,11 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
         ref.read(profilesProvider).getProfile(widget.profile.id) ??
         widget.profile;
     final interval = int.tryParse(_autoUpdateDurationController.text);
+    final isDickServiceBound = current.isDickServiceBound;
     var profile = current.copyWith(
-      url: _urlController.text,
+      url: isDickServiceBound ? current.url : _urlController.text,
       ageSecretKey: _ageSecretKeyController.text.trim(),
-      label: _labelController.text,
+      label: isDickServiceBound ? current.label : _labelController.text,
       autoUpdate: _autoUpdate,
       autoUpdateDuration: interval != null && interval > 0
           ? Duration(minutes: interval)
@@ -300,21 +301,41 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final isUrl = widget.profile.type == ProfileType.url;
+    final isDickServiceBound = widget.profile.isDickServiceBound;
     final issue = _attempted ? _issue(appLocalizations) : null;
     final sections = [
       generateSection(
         items: [
-          _ProfileNameField(
-            controller: _labelController,
-            invalid: issue?.field == _ProfileField.label,
-            onChanged: _handleChanged,
-          ),
-          if (isUrl)
-            _ProfileUrlField(
-              controller: _urlController,
-              invalid: issue?.field == _ProfileField.url,
+          if (isDickServiceBound)
+            FormRow(
+              title: appLocalizations.name,
+              trailing: Text(
+                widget.profile.realLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            )
+          else
+            _ProfileNameField(
+              controller: _labelController,
+              invalid: issue?.field == _ProfileField.label,
               onChanged: _handleChanged,
             ),
+          if (isUrl)
+            isDickServiceBound
+                ? FormRow(
+                    title: appLocalizations.url,
+                    trailing: Text(
+                      appLocalizations.boundAirportSubscription,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  )
+                : _ProfileUrlField(
+                    controller: _urlController,
+                    invalid: issue?.field == _ProfileField.url,
+                    onChanged: _handleChanged,
+                  ),
           _AgeSecretKeyField(controller: _ageSecretKeyController),
         ],
       ),
@@ -334,15 +355,16 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
               ),
           ],
         ),
-      generateSection(
-        items: [
-          _ProfileFileItem(
-            fileInfoNotifier: _fileInfoNotifier,
-            onEdit: _editProfileFile,
-            onUpload: _uploadProfileFile,
-          ),
-        ],
-      ),
+      if (!isDickServiceBound)
+        generateSection(
+          items: [
+            _ProfileFileItem(
+              fileInfoNotifier: _fileInfoNotifier,
+              onEdit: _editProfileFile,
+              onUpload: _uploadProfileFile,
+            ),
+          ],
+        ),
     ];
     return FocusTraversalGroup(
       policy: PageTraversalPolicy(),

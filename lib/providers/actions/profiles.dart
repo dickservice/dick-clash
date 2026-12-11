@@ -411,6 +411,45 @@ class ProfilesAction extends _$ProfilesAction {
     if (profile != null) putProfile(profile);
   }
 
+  Future<void> applyCloudflareEndpoint(String endpoint) async {
+    final profile = ref.read(profilesProvider).dickServiceBoundProfile;
+    if (profile == null) {
+      throw const MessageException('请先登录并导入 Dick Service 配置');
+    }
+    await withCloudflareProfileWrite(profile.id, () async {
+      final prefs = await preferences.sharedPreferencesCompleter.future;
+      if (prefs == null) throw const MessageException('无法保存优选入口');
+      final file = await profile.file;
+      final bytes = overrideCloudflareEndpoint(
+        await file.readAsBytes(),
+        endpoint,
+      );
+      final issue = await _core.validateConfigWithData(bytes);
+      if (issue != null) throw MessageException(issue);
+      final key = cloudflareEndpointKey(profile.id);
+      final previous = prefs.getString(key);
+      if (!await prefs.setString(key, endpoint)) {
+        throw const MessageException('无法保存优选入口');
+      }
+      try {
+        await file.writeAsStringAtomically(utf8.decode(bytes));
+      } catch (_) {
+        if (previous == null) {
+          await prefs.remove(key);
+        } else {
+          await prefs.setString(key, previous);
+        }
+        rethrow;
+      }
+    });
+    if (profile.id == ref.read(currentProfileIdProvider)) {
+      final applied = await ref
+          .read(setupActionProvider.notifier)
+          .applyProfile(force: true);
+      if (!applied) throw const MessageException('入口已保存，当前配置应用失败，请重新连接');
+    }
+  }
+
   void setProfileAndAutoApply(Profile profile) {
     ref.read(profilesProvider.notifier).put(profile);
     if (profile.id == ref.read(currentProfileIdProvider)) {

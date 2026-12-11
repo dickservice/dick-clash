@@ -439,6 +439,7 @@ class ProfileItem extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final isUrl = profile.type == ProfileType.url;
     final isCustom = profile.type == ProfileType.custom;
+    final isDickServiceBound = profile.isDickServiceBound;
     return [
       PopupMenuItem(
         glyph: AppGlyphs.edit,
@@ -476,7 +477,7 @@ class ProfileItem extends ConsumerWidget {
             updateProfile(ref);
           },
         ),
-      if (!isCustom)
+      if (!isCustom && !isDickServiceBound)
         PopupMenuItem(
           glyph: AppGlyphs.moreCircle,
           label: appLocalizations.more,
@@ -614,22 +615,26 @@ class _ReorderableProfilesSheetState
   @override
   void initState() {
     super.initState();
-    profiles = List.from(widget.profiles);
+    profiles = keepDickServiceProfileFirst(widget.profiles);
   }
 
   Widget _buildItem(int index) {
     final position = ItemPosition.get(index, profiles.length);
     final profile = profiles[index];
+    final isPinnedBoundProfile = profile.isDickServiceBound;
     return ReorderDragStartListener(
       key: Key(profile.id.toString()),
       index: index,
+      enabled: !isPinnedBoundProfile,
       child: ItemPositionProvider(
         position: position,
         child: DecorationListItem(
           contentPadding: EdgeInsetsDirectional.only(
             start: context.listInsets.leading,
           ),
-          trailing: SortHandle(index: index),
+          trailing: isPinnedBoundProfile
+              ? const SizedBox.square(dimension: 32)
+              : SortHandle(index: index),
           title: Text(profile.realLabel),
         ),
       ),
@@ -639,9 +644,10 @@ class _ReorderableProfilesSheetState
   void _handleSave() {
     Navigator.of(context).pop();
     final latest = ref.read(profilesProvider);
-    final ids = {for (final profile in profiles) profile.id};
+    final reordered = keepDickServiceProfileFirst(profiles);
+    final ids = {for (final profile in reordered) profile.id};
     ref.read(profilesProvider.notifier).reorder([
-      for (final profile in profiles) ?latest.getProfile(profile.id),
+      for (final profile in reordered) ?latest.getProfile(profile.id),
       for (final profile in latest)
         if (!ids.contains(profile.id)) profile,
     ]);
@@ -665,8 +671,18 @@ class _ReorderableProfilesSheetState
           return commonProxyDecorator(_buildItem(index), index, animation);
         },
         onReorderItem: (oldIndex, newIndex) {
+          if (profiles.isEmpty || profiles[oldIndex].isDickServiceBound) return;
+          final hasBoundProfile = profiles.any(
+            (profile) => profile.isDickServiceBound,
+          );
+          final adjustedNewIndex = hasBoundProfile && newIndex == 0
+              ? 1
+              : newIndex;
           setState(() {
-            profiles = profiles.copyAndReorder(oldIndex, newIndex);
+            final next = List<Profile>.from(profiles);
+            final moved = next.removeAt(oldIndex);
+            next.insert(adjustedNewIndex, moved);
+            profiles = next;
           });
         },
         itemBuilder: (_, index) {

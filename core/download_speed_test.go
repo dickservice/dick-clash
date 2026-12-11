@@ -70,6 +70,43 @@ func TestTestDownloadSpeedUsesNamedProxyAndCountsBytes(t *testing.T) {
 	}
 }
 
+func TestTestDownloadSpeedAppliesRangeFromURLFragment(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.String(), "#range=") {
+			t.Errorf("request URL contains fragment: %q", r.URL.String())
+		}
+		if got := r.Header.Get("Range"); got != "bytes=0-3" {
+			t.Errorf("Range header = %q, want bytes=0-3", got)
+		}
+		w.Header().Set("Content-Range", "bytes 0-3/16")
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write([]byte("four"))
+	}))
+	defer server.Close()
+	installDownloadTestProxy(t, "range", directDownloadDial)
+
+	got := testDownloadSpeed("range", server.URL+"#range=bytes%3D0-3", 2_000)
+	if got.Value <= 0 || got.DownloadedBytes != 4 {
+		t.Fatalf("range speed result = %+v", got)
+	}
+}
+
+func TestDownloadRangeCapsIgnoredRangeResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("0123456789abcdef")) }))
+	defer server.Close()
+	installDownloadTestProxy(t, "bounded", directDownloadDial)
+	got := testDownloadSpeed("bounded", server.URL+"#range=bytes%3D0-3", 2000)
+	if got.DownloadedBytes != 4 || got.Value <= 0 {
+		t.Fatalf("not bounded: %+v", got)
+	}
+	for _, fragment := range []string{"#range=bytes%3D0-100000000", "#range=bytes%3D0--1", "#range=garbage"} {
+		got = testDownloadSpeed("bounded", server.URL+fragment, 2000)
+		if got.Value != -1 {
+			t.Fatalf("invalid range accepted: %s", fragment)
+		}
+	}
+}
+
 func TestTestDownloadSpeedFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name, proxy, url string

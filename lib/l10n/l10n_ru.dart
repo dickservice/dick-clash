@@ -4296,6 +4296,12 @@ class AppLocalizationsRu extends AppLocalizations {
   String get downloadTestSize => 'Размер загрузки';
 
   @override
+  String get downloadTestSource => 'Источник загрузки';
+
+  @override
+  String get boundAirportSubscription => 'Подписка на аэропорт привязана';
+
+  @override
   String get downloadTestConcurrency => 'Параллельных тестов загрузки';
 
   @override

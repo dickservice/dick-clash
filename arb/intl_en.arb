@@ -1425,6 +1425,8 @@
   "downloadSpeedTest": "Download speed test",
   "batchDownloadSpeedTest": "Batch download speed test",
   "downloadTestSize": "Download size selection",
+  "downloadTestSource": "Download link selection",
+  "boundAirportSubscription": "Bound airport subscription",
   "downloadTestConcurrency": "Download test concurrency",
   "downloadTestFailed": "Download failed",
   "autoSelectSpeedLatency": "Auto-select (speed + latency)",

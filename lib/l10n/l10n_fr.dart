@@ -4350,6 +4350,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get downloadTestSize => 'Taille du téléchargement';
 
   @override
+  String get downloadTestSource => 'Source du téléchargement';
+
+  @override
+  String get boundAirportSubscription => 'Abonnement aéroport lié';
+
+  @override
   String get downloadTestConcurrency =>
       'Nombre de tests de téléchargement simultanés';
 

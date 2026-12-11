@@ -49,3 +49,12 @@ extension DickServiceProfileListExtension on List<Profile> {
         ),
       ).toList();
 }
+
+List<Profile> keepDickServiceProfileFirst(List<Profile> profiles) {
+  final result = List<Profile>.from(profiles);
+  final index = result.indexWhere((profile) => profile.isDickServiceBound);
+  if (index > 0) {
+    result.insert(0, result.removeAt(index));
+  }
+  return result;
+}

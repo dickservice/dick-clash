@@ -458,7 +458,7 @@ This document now records the current workdir
 
 ### API and models (`lib/common/dick_service_api.dart`, `lib/common/dick_service_models.dart`)
 
-- Base URL: `https://airport.dicksupport.top`.
+- Base URL: `https://apiapi.dicksupport.top`.
 - Recovered AuroraDeck user agent (`AuroraDeck/7.4.2 (Android; ndk-aurora-74; rv:20260630)`),
   client ID (`ndk-aurora-74`), signing key (`c9f1f637772c44f72f6914d02db94f5e4e0d3d9a833af0d6c70ba0a6e56bb7a4`),
   header names `X-Client-Id/Ts/Nonce/Sign/Sign-Version`, and HMAC input order

@@ -4299,6 +4299,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadTestSize => 'Download size selection';
 
   @override
+  String get downloadTestSource => 'Download link selection';
+
+  @override
+  String get boundAirportSubscription => 'Bound airport subscription';
+
+  @override
   String get downloadTestConcurrency => 'Download test concurrency';
 
   @override

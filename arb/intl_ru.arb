@@ -1239,6 +1239,8 @@
   "downloadSpeedTest": "Тест скорости загрузки",
   "batchDownloadSpeedTest": "Массовый тест загрузки",
   "downloadTestSize": "Размер загрузки",
+  "downloadTestSource": "Источник загрузки",
+  "boundAirportSubscription": "Подписка на аэропорт привязана",
   "downloadTestConcurrency": "Параллельных тестов загрузки",
   "downloadTestFailed": "Ошибка загрузки",
   "autoSelectSpeedLatency": "Автовыбор (скорость и задержка)",

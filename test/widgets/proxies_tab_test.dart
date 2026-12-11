@@ -650,7 +650,7 @@ void main() {
     expect(current.right, lessThan(more.left));
   });
 
-  testWidgets('tab toolbar keeps latency left of download at phone width', (
+  testWidgets('tab toolbar keeps download left of latency at phone width', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -670,8 +670,8 @@ void main() {
     expect(latency, findsOneWidget);
     expect(download, findsOneWidget);
     expect(
-      tester.getCenter(latency).dx,
-      lessThan(tester.getCenter(download).dx),
+      tester.getCenter(download).dx,
+      lessThan(tester.getCenter(latency).dx),
     );
     expect(tester.takeException(), isNull);
   });

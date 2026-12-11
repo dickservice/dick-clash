@@ -1,6 +1,8 @@
 import 'package:fl_clash/ui/ui.dart' show BannerLevel;
 
 import 'dart:math';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/controller.dart';
@@ -16,6 +18,34 @@ const downloadTestSizes = [1, 5, 10, 50, 100];
 const defaultDownloadTestSize = 10;
 const _sizeKey = 'proxy_download_speed_test_size_mb';
 
+enum DownloadTestSource {
+  cf('CF'),
+  google('Google'),
+  apple('Apple'),
+  speedtest('Speedtest');
+
+  const DownloadTestSource(this.label);
+
+  final String label;
+}
+
+const defaultDownloadTestSource = DownloadTestSource.cf;
+const _sourceKey = 'proxy_download_speed_test_source';
+
+Future<DownloadTestSource> getDownloadTestSource() async {
+  final storage = await preferences.sharedPreferencesCompleter.future;
+  final name = storage?.getString(_sourceKey);
+  return DownloadTestSource.values.firstWhere(
+    (source) => source.name == name,
+    orElse: () => defaultDownloadTestSource,
+  );
+}
+
+Future<void> setDownloadTestSource(DownloadTestSource value) async {
+  final storage = await preferences.sharedPreferencesCompleter.future;
+  await storage?.setString(_sourceKey, value.name);
+}
+
 Future<int> getDownloadTestSize() async {
   final storage = await preferences.sharedPreferencesCompleter.future;
   final value = storage?.getInt(_sizeKey);
@@ -30,8 +60,69 @@ Future<void> setDownloadTestSize(int value) async {
   );
 }
 
-Future<String> _downloadTestUrl() async =>
-    'https://speed.cloudflare.com/__down?bytes=${await getDownloadTestSize() * 1000000}';
+Future<String> _downloadTestUrl() async {
+  final source = await getDownloadTestSource();
+  final bytes = await getDownloadTestSize() * 1000000;
+  return switch (source) {
+    DownloadTestSource.cf => 'https://speed.cloudflare.com/__down?bytes=$bytes',
+    DownloadTestSource.google => _googleSpeedTestUrl(bytes),
+    DownloadTestSource.apple =>
+      'https://mensura.cdn-apple.com/api/v1/gm/large#range=bytes%3D0-${bytes - 1}',
+    DownloadTestSource.speedtest => await _speedtestUrl(bytes),
+  };
+}
+
+String _googleSpeedTestUrl(int bytes) =>
+    'https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.69/linux64/chrome-linux64.zip'
+    '#range=bytes%3D0-${bytes - 1}';
+
+Future<String> _speedtestUrl(int bytes) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+  try {
+    final request = await client.getUrl(
+      Uri.parse(
+        'https://www.speedtest.net/api/js/servers'
+        '?engine=js&https_functional=true&limit=1',
+      ),
+    );
+    final response = await request.close().timeout(const Duration(seconds: 10));
+    if (response.statusCode != HttpStatus.ok) {
+      throw HttpException(
+        'Speedtest server list returned ${response.statusCode}',
+      );
+    }
+    final servers = jsonDecode(
+      await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 10)),
+    );
+    if (servers is! List || servers.isEmpty || servers.first is! Map) {
+      throw const FormatException('Speedtest server list is empty');
+    }
+    final host = (servers.first as Map)['host'];
+    if (host is! String || host.isEmpty) {
+      throw const FormatException('Speedtest server host is missing');
+    }
+    return speedtestDownloadUrl(host, bytes);
+  } finally {
+    client.close(force: true);
+  }
+}
+
+String speedtestDownloadUrl(String host, int bytes, {int? cacheBust}) {
+  final megabytes = (bytes / 1000000).ceil().clamp(1, 100);
+  final dimension = switch (megabytes) {
+    <= 1 => 1000,
+    <= 5 => 1500,
+    <= 10 => 2000,
+    <= 50 => 3000,
+    _ => 4000,
+  };
+  final random = cacheBust ?? Random().nextInt(1 << 31);
+  return 'https://$host/speedtest/random${dimension}x$dimension.jpg?x=$random';
+}
+
 const _concurrencyKey = 'proxy_download_speed_test_concurrency';
 const defaultDownloadTestConcurrency = 6;
 const maxDownloadTestConcurrency = 16;

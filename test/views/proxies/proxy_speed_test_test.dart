@@ -37,6 +37,17 @@ void main() {
     },
   );
 
+  test('download source defaults to CF and persists every source', () async {
+    expect(await getDownloadTestSource(), DownloadTestSource.cf);
+    for (final source in DownloadTestSource.values) {
+      await setDownloadTestSource(source);
+      expect(await getDownloadTestSource(), source);
+    }
+    final storage = await preferences.sharedPreferencesCompleter.future;
+    await storage!.setString('proxy_download_speed_test_source', 'invalid');
+    expect(await getDownloadTestSource(), DownloadTestSource.cf);
+  });
+
   group('fastestProxy', () {
     const slow = Proxy(name: 'slow', type: 'ss');
     const fast = Proxy(name: 'fast', type: 'ss');
@@ -119,6 +130,7 @@ void main() {
         ),
       ).thenAnswer((_) async => {'node': 42});
       for (final size in [1, 5, 10, 50, 100]) {
+        await setDownloadTestSource(DownloadTestSource.cf);
         await setDownloadTestSize(size);
         final url =
             'https://speed.cloudflare.com/__down?bytes=${size * 1000000}';
@@ -134,6 +146,53 @@ void main() {
           ),
         ).called(1);
       }
+    });
+
+    test('selected source controls the speed test URL', () async {
+      when(
+        () => core.getDownloadSpeed(any(), any()),
+      ).thenAnswer((_) async => 42);
+      await setDownloadTestSize(10);
+      await setDownloadTestSource(DownloadTestSource.cf);
+      await store.test('cf');
+      verify(
+        () => core.getDownloadSpeed(
+          'https://speed.cloudflare.com/__down?bytes=10000000',
+          'cf',
+        ),
+      ).called(1);
+
+      await setDownloadTestSource(DownloadTestSource.apple);
+      await store.test('apple');
+      verify(
+        () => core.getDownloadSpeed(
+          'https://mensura.cdn-apple.com/api/v1/gm/large#range=bytes%3D0-9999999',
+          'apple',
+        ),
+      ).called(1);
+
+      await setDownloadTestSource(DownloadTestSource.google);
+      await store.test('google');
+      verify(
+        () => core.getDownloadSpeed(
+          'https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.69/linux64/chrome-linux64.zip'
+              '#range=bytes%3D0-9999999',
+          'google',
+        ),
+      ).called(1);
+
+      expect(
+        speedtestDownloadUrl('test-node.example:443', 1000000, cacheBust: 1),
+        'https://test-node.example:443/speedtest/random1000x1000.jpg?x=1',
+      );
+      expect(
+        speedtestDownloadUrl('test-node.example:443', 10000000, cacheBust: 2),
+        'https://test-node.example:443/speedtest/random2000x2000.jpg?x=2',
+      );
+      expect(
+        speedtestDownloadUrl('test-node.example:443', 100000000, cacheBust: 3),
+        'https://test-node.example:443/speedtest/random4000x4000.jpg?x=3',
+      );
     });
 
     test('failed tests clear pending state and allow retry', () async {

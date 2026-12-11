@@ -4094,6 +4094,12 @@ class AppLocalizationsJa extends AppLocalizations {
   String get downloadTestSize => 'ダウンロードサイズ';
 
   @override
+  String get downloadTestSource => 'ダウンロードリンク';
+
+  @override
+  String get boundAirportSubscription => '空港サブスクリプションにバインド済み';
+
+  @override
   String get downloadTestConcurrency => '速度テストの同時実行数';
 
   @override

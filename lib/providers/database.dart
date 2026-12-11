@@ -158,16 +158,18 @@ class Profiles extends _$Profiles {
   List<Profile> build() {
     ref.listen(profilesStreamProvider, (_, next) {
       if (_writes.admit()) {
-        state = next.value ?? [];
+        state = keepDickServiceProfileFirst(next.value ?? []);
       }
     });
-    return ref.read(profilesStreamProvider).value ?? [];
+    return keepDickServiceProfileFirst(
+      ref.read(profilesStreamProvider).value ?? [],
+    );
   }
 
   void _reread() {
     database.profilesDao.query().get().then((rows) {
       if (ref.mounted && _writes.admit()) {
-        state = rows;
+        state = keepDickServiceProfileFirst(rows);
       }
     }, onError: _reportReread);
   }
@@ -200,10 +202,11 @@ class Profiles extends _$Profiles {
     List<Profile> next,
     FutureOr<void> Function() action,
   ) {
+    final ordered = keepDickServiceProfileFirst(next);
     return _writes.track(
       () => _persistOptimistically(
         state,
-        next,
+        ordered,
         () => state,
         (v) => state = v,
         action,
@@ -222,7 +225,13 @@ class Profiles extends _$Profiles {
     // write does not move it.
     var next = previous == null
         ? ([...state]..insert(
-            lowerBound(state, newProfile, compare: ProfilesDao.compare),
+            lowerBound(
+              state,
+              newProfile,
+              compare: (a, b) => a.isDickServiceBound != b.isDickServiceBound
+                  ? (a.isDickServiceBound ? -1 : 1)
+                  : ProfilesDao.compare(a, b),
+            ),
             newProfile,
           ))
         : state.copyAndPut(newProfile, (item) => item.id == newProfile.id);
@@ -343,7 +352,7 @@ class Profiles extends _$Profiles {
   }
 
   void reorder(List<Profile> profiles) {
-    final next = List<Profile>.from(profiles);
+    final next = keepDickServiceProfileFirst(profiles);
     final moved = <int>[];
     next.forEachIndexed((index, item) {
       if (item.order != index) {

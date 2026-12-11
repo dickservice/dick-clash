@@ -243,6 +243,39 @@ void main() {
     expect(find.text(l.subscriptionInfo), findsNothing);
   });
 
+  testWidgets('bound profile menu hides more and keeps edit', (tester) async {
+    await pumpProfiles(
+      tester,
+      profiles: [
+        Profile.normal(
+          label: 'Dick Service',
+          url: kDickServiceBoundSubscribeUrl,
+        ),
+      ],
+    );
+
+    await openProfileMenu(tester, 'Dick Service');
+    expect(find.text(currentAppLocalizations.more), findsNothing);
+    expect(find.text(currentAppLocalizations.edit), findsOneWidget);
+  });
+
+  testWidgets('bound profile remains first after a reorder request', (
+    tester,
+  ) async {
+    final bound = Profile.normal(
+      label: 'Dick Service',
+      url: kDickServiceBoundSubscribeUrl,
+    );
+    final other = urlProfile('Other');
+    final container = await pumpProfiles(tester, profiles: [other, bound]);
+
+    container
+        .read(profilesProvider.notifier)
+        .reorder(keepDickServiceProfileFirst([other, bound]));
+    await tester.pump();
+    expect(container.read(profilesProvider).first.isDickServiceBound, isTrue);
+  });
+
   testWidgets('a custom profile lists its final config and no extend', (
     tester,
   ) async {

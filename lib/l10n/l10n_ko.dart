@@ -4172,6 +4172,12 @@ class AppLocalizationsKo extends AppLocalizations {
   String get downloadTestSize => '다운로드 크기 선택';
 
   @override
+  String get downloadTestSource => '다운로드 링크 선택';
+
+  @override
+  String get boundAirportSubscription => '공항 구독 연결됨';
+
+  @override
   String get downloadTestConcurrency => '동시 다운로드 테스트 수';
 
   @override
