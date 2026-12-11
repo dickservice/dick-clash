@@ -133,7 +133,9 @@ void main() {
     );
     expect(
       () => homebrewAssetNames(
-        _read(homebrewCaskTemplate).replaceFirst('DickClash-', 'DickClash-LINE-'),
+        _read(
+          homebrewCaskTemplate,
+        ).replaceFirst('DickClash-', 'DickClash-LINE-'),
         _version,
       ),
       throwsA(isA<PackageError>()),
@@ -158,7 +160,8 @@ void main() {
         p.join(temp.path, 'DickClash-0.9.5-windows-arm64-setup.exe'),
       ).deleteSync();
 
-      const missing = 'DickClash-0.9.5-windows-arm64-setup.exe, which is missing';
+      const missing =
+          'DickClash-0.9.5-windows-arm64-setup.exe, which is missing';
       expect(releaseContractFailures(Directory.current.path, temp.path), [
         '$siteScript looks for $missing',
         '$releaseNotesTemplate looks for $missing',

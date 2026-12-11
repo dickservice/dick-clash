@@ -916,10 +916,7 @@ void main() {
           find.text('账号提醒'),
           fixture.traffic ? findsOneWidget : findsNothing,
         );
-        expect(
-          find.textContaining('套餐即将到期：'),
-          findsNothing,
-        );
+        expect(find.textContaining('套餐即将到期：'), findsNothing);
         expect(
           find.textContaining('流量剩余不足 10%：'),
           fixture.traffic ? findsOneWidget : findsNothing,

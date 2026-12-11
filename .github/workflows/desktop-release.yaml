@@ -2,6 +2,12 @@ name: Desktop release packages
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag for these packages'
+        required: true
+        default: 'v0.9.5-pre.5+1'
+        type: string
 
 permissions:
   contents: read
@@ -51,16 +57,18 @@ jobs:
           from pathlib import Path
           import re
           p = Path('pubspec.yaml')
-          p.write_text(re.sub(r'^version: .*$', 'version: 0.9.5+2026120802', p.read_text(), flags=re.M))
+          p.write_text(re.sub(r'^version: .*$', 'version: 0.9.5+2026121113', p.read_text(), flags=re.M))
           PY
       - name: Disable Intel macOS Impeller
         if: matrix.platform == 'macos' && matrix.arch == 'amd64'
         run: plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist
       - run: flutter pub get
       - name: Build native release packages
+        shell: bash
         env:
           FLUTTER_MACOS_ARM64_ONLY: ${{ matrix.platform == 'macos' && matrix.arch == 'arm64' }}
-        run: dart tool/package.dart ${{ matrix.platform }} --arch ${{ matrix.arch }} --tag v0.9.5-pre.5 --env pre -v
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: dart tool/package.dart ${{ matrix.platform }} --arch ${{ matrix.arch }} --tag "$RELEASE_TAG" --env pre -v
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.arch }}

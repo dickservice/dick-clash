@@ -82,7 +82,10 @@ void main() {
           '$digest  DickClash-0.9.5-android-arm64.apk\n'
           '${'0' * 64}  DickClash-0.9.5-windows-amd64-setup.exe\n';
 
-      expect(releaseChecksum(sums, 'DickClash-0.9.5-android-arm64.apk'), digest);
+      expect(
+        releaseChecksum(sums, 'DickClash-0.9.5-android-arm64.apk'),
+        digest,
+      );
     });
 
     test('accepts the binary marker, upper case and CRLF', () {
