@@ -14,6 +14,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - platform: windows
+            arch: amd64
+            os: windows-2022
+          - platform: macos
+            arch: amd64
+            os: macos-15-intel
           - platform: macos
             arch: arm64
             os: macos-15
@@ -54,7 +60,7 @@ jobs:
       - name: Build native release packages
         env:
           FLUTTER_MACOS_ARM64_ONLY: ${{ matrix.platform == 'macos' && matrix.arch == 'arm64' }}
-        run: dart tool/package.dart ${{ matrix.platform }} --arch ${{ matrix.arch }} --tag v0.9.5-pre.4 --env pre -v
+        run: dart tool/package.dart ${{ matrix.platform }} --arch ${{ matrix.arch }} --tag v0.9.5-pre.5 --env pre -v
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
